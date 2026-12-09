@@ -1,0 +1,25 @@
+appId: com.dailyhabits.mobile
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: tab-settings
+- assertVisible:
+    id: language-option-system
+- tapOn:
+    id: language-option-fr
+- assertVisible: Réglages
+- assertVisible: Langue de l’application
+- assertVisible: Rappel quotidien
+- assertVisible:
+    id: language-option-fr
+    selected: true
+- stopApp
+- launchApp
+- tapOn:
+    id: tab-settings
+- assertVisible: Réglages
+- assertVisible: Rappel quotidien
+- assertVisible:
+    id: language-option-fr
+    selected: true

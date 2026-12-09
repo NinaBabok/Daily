@@ -1,0 +1,52 @@
+@import 'tailwindcss';
+@import 'uniwind';
+
+@theme {
+  --color-daily-background: #f6f5fa;
+  --color-daily-surface: #ffffff;
+  --color-daily-surface-muted: #f0eef5;
+  --color-daily-ink-strong: #211f2b;
+  --color-daily-ink: #29263a;
+  --color-daily-body: #494657;
+  --color-daily-muted: #898696;
+  --color-daily-subtle: #777486;
+  --color-daily-disabled: #d5d3dc;
+  --color-daily-completed: #9996a4;
+  --color-daily-accent: #6c63ff;
+  --color-daily-accent-dark: #5148e5;
+  --color-daily-accent-soft: #f0efff;
+  --color-daily-selected: #29263a;
+  --color-daily-border: #f0eef5;
+  --color-daily-border-strong: #e8e6ef;
+  --color-daily-danger: #b42318;
+  --color-daily-danger-surface: #feeceb;
+  --color-daily-check-border: #d9d6e4;
+  --color-daily-divider: #f1eff5;
+}
+
+@layer theme {
+  :root {
+    @variant dark {
+      --color-daily-background: #17161f;
+      --color-daily-surface: #24222e;
+      --color-daily-surface-muted: #302e3a;
+      --color-daily-ink-strong: #f4f2fa;
+      --color-daily-ink: #eeeaf7;
+      --color-daily-body: #d1ccdb;
+      --color-daily-muted: #aaa5b7;
+      --color-daily-subtle: #b8b3c2;
+      --color-daily-disabled: #585465;
+      --color-daily-completed: #aaa5b7;
+      --color-daily-accent: #7169e8;
+      --color-daily-accent-dark: #b1abff;
+      --color-daily-accent-soft: #34304f;
+      --color-daily-selected: #5148e5;
+      --color-daily-border: #383644;
+      --color-daily-border-strong: #494655;
+      --color-daily-danger: #ff9a91;
+      --color-daily-danger-surface: #492a2d;
+      --color-daily-check-border: #625e70;
+      --color-daily-divider: #383644;
+    }
+  }
+}

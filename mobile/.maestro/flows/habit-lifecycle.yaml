@@ -1,0 +1,93 @@
+appId: com.dailyhabits.mobile
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: tab-settings
+- tapOn:
+    id: language-option-en
+- tapOn:
+    id: tab-today
+- assertVisible:
+    id: add-habit-button
+- tapOn:
+    id: add-habit-button
+- assertVisible:
+    id: habit-name-input
+- tapOn:
+    id: habit-name-input
+- inputText: 'Maestro habit'
+- hideKeyboard
+- runFlow:
+    when:
+      visible: 'Open debugger to view warnings.'
+    commands:
+      - tapOn:
+          point: '92%, 92%'
+- tapOn:
+    id: save-habit-button
+- assertNotVisible:
+    id: habit-name-input
+- assertVisible:
+    id: habit-completion-.*
+- tapOn:
+    id: habit-edit-.*
+- tapOn:
+    id: habit-name-input
+- eraseText: 20
+- inputText: 'Maestro habit edited'
+- hideKeyboard
+- runFlow:
+    when:
+      visible: 'Open debugger to view warnings.'
+    commands:
+      - tapOn:
+          point: '92%, 92%'
+- tapOn:
+    id: save-habit-button
+- assertNotVisible:
+    id: habit-name-input
+- assertVisible: 'Maestro habit edited'
+- tapOn:
+    id: habit-details-.*
+- assertVisible: 'Maestro habit edited'
+- assertVisible: 'Completion history'
+- tapOn:
+    id: habit-details-back
+- assertVisible: 'Maestro habit edited'
+- tapOn:
+    id: habit-completion-.*
+- assertVisible:
+    id: habit-completion-.*
+    checked: true
+- tapOn:
+    id: habit-completion-.*
+- assertVisible:
+    id: habit-completion-.*
+    checked: false
+- tapOn:
+    id: habit-completion-.*
+- assertVisible:
+    id: habit-completion-.*
+    checked: true
+- tapOn: Insights
+- assertVisible: 'Current streaks'
+- assertVisible: 'Maestro habit edited'
+- stopApp
+- launchApp
+- assertVisible: 'Maestro habit edited'
+- assertVisible:
+    id: habit-completion-.*
+    checked: true
+- tapOn:
+    id: habit-delete-.*
+- assertVisible: 'Delete habit?'
+- tapOn:
+    text: Cancel
+- assertVisible: 'Maestro habit edited'
+- tapOn:
+    id: habit-delete-.*
+- assertVisible: 'Delete habit?'
+- tapOn:
+    text: Delete
+- assertNotVisible: 'Maestro habit edited'

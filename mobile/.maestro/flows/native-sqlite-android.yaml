@@ -1,0 +1,15 @@
+appId: com.dailyhabits.mobile
+---
+- stopApp
+- openLink: daily:///dev/sqlite
+- extendedWaitUntil:
+    visible: 'Native SQLite: PASS'
+    timeout: 120000
+- assertVisible: 'PASS: Create and read habit'
+- assertVisible: 'PASS: Update preserves identity and creation time'
+- assertVisible: 'PASS: Completion stores a date-only value'
+- assertVisible: 'PASS: Toggle removes the existing completion'
+- assertVisible: 'PASS: Invalid habit values hit database constraints'
+- assertVisible: 'PASS: Failed transaction rolls back earlier writes'
+- assertVisible: 'PASS: Migration re-entry preserves persisted records'
+- assertVisible: 'PASS: Deleting habit cascades to completions'

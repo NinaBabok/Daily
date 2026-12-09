@@ -1,0 +1,35 @@
+appId: com.dailyhabits.mobile
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: tab-settings
+- tapOn:
+    id: language-option-en
+- tapOn:
+    id: tab-today
+- assertVisible:
+    id: add-habit-button
+- tapOn:
+    id: add-habit-button
+- tapOn:
+    id: habit-name-input
+- inputText: 'Details route habit'
+- hideKeyboard
+- runFlow:
+    when:
+      visible: 'Open debugger to view warnings.'
+    commands:
+      - tapOn:
+          point: '92%, 92%'
+- tapOn:
+    id: save-habit-button
+- assertVisible:
+    id: habit-details-.*
+- tapOn:
+    id: habit-details-.*
+- assertVisible: 'Details route habit'
+- assertVisible: 'Completion history'
+- tapOn:
+    id: habit-details-back
+- assertVisible: 'Details route habit'

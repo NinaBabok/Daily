@@ -1,0 +1,9 @@
+# Generated native projects and build output
+
+android/
+ios/
+dist/
+.expo/
+node_modules/
+coverage/
+uniwind-types.d.ts

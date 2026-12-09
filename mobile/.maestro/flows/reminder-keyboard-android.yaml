@@ -1,0 +1,25 @@
+appId: com.dailyhabits.mobile
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: tab-settings
+- tapOn:
+    id: language-option-en
+- assertVisible:
+    id: reminder-enabled-switch
+    checked: false
+- tapOn:
+    id: reminder-time-input
+- eraseText: 5
+- inputText: '22:30'
+- pressKey: Enter
+- assertVisible:
+    id: reminder-time-input
+    text: '22:30'
+- tapOn:
+    id: save-reminder-button
+- assertVisible: 'Reminder time saved. Reminders are off.'
+- assertVisible:
+    id: reminder-enabled-switch
+    checked: false

@@ -1,0 +1,66 @@
+appId: com.dailyhabits.mobile
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: tab-settings
+- tapOn:
+    id: language-option-en
+- assertVisible: 'Daily reminder'
+- assertVisible:
+    id: reminder-enabled-switch
+    checked: false
+- assertVisible:
+    id: reminder-time-input
+    text: '20:00'
+- scroll
+- assertVisible:
+    id: save-reminder-button
+- tapOn:
+    id: reminder-enabled-switch
+- tapOn:
+    id: save-reminder-button
+- runFlow:
+    when:
+      visible: 'Allow'
+    commands:
+      - tapOn: 'Allow'
+- assertVisible: 'Daily reminder saved using your device’s local time.'
+- assertVisible:
+    id: reminder-enabled-switch
+    checked: true
+- tapOn:
+    id: reminder-time-input
+- eraseText: 5
+- inputText: '21:15'
+- assertVisible:
+    id: reminder-time-input
+    text: '21:15'
+- tapOn:
+    id: save-reminder-button
+- assertVisible: 'Daily reminder saved using your device’s local time.'
+- stopApp
+- launchApp
+- tapOn:
+    id: tab-settings
+- assertVisible:
+    id: reminder-enabled-switch
+    checked: true
+- assertVisible:
+    id: reminder-time-input
+    text: '21:15'
+- tapOn:
+    id: reminder-enabled-switch
+- tapOn:
+    id: save-reminder-button
+- assertVisible: 'Reminder time saved. Reminders are off.'
+- stopApp
+- launchApp
+- tapOn:
+    id: tab-settings
+- assertVisible:
+    id: reminder-enabled-switch
+    checked: false
+- assertVisible:
+    id: reminder-time-input
+    text: '21:15'
