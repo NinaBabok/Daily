@@ -100,13 +100,33 @@ describe('HabitListScreen', () => {
 
   it('shows a recoverable error when initial habit loading fails', async () => {
     jest.spyOn(SQLiteHabitRepository, 'create').mockRejectedValue(new Error('database unavailable'));
-    const { getByRole } = await render(<HabitListScreen />);
+    const { getByRole, getByTestId, queryByText } = await render(<HabitListScreen />);
 
     await waitFor(() => {
       expect(getByRole('alert').props.children).toBe(
         'Your habits could not be loaded. Restart the app and try again.',
       );
     });
+    expect(getByTestId('add-habit-button').props.accessibilityState.disabled).toBe(true);
+    expect(queryByText('Create your first habit')).toBeNull();
+  });
+
+  it('retries a failed load before exposing the empty state and create action', async () => {
+    const repository = createRepository();
+    jest
+      .spyOn(SQLiteHabitRepository, 'create')
+      .mockRejectedValueOnce(new Error('database unavailable'))
+      .mockResolvedValueOnce(repository as unknown as SQLiteHabitRepository);
+    const { getByRole, getByTestId, getByText } = await render(<HabitListScreen />);
+
+    await waitFor(() => expect(getByRole('alert').props.children).toBe(
+      'Your habits could not be loaded. Restart the app and try again.',
+    ));
+    await fireEvent.press(getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(getByText('Start small, grow daily.')).toBeTruthy());
+    expect(getByTestId('add-habit-button').props.accessibilityState.disabled).toBe(false);
+    expect(repository.listActive).toHaveBeenCalledTimes(1);
   });
 
   it('shows the empty state and opens the create form', async () => {

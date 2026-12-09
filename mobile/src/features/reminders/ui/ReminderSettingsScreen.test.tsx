@@ -63,16 +63,42 @@ describe('ReminderSettingsScreen', () => {
     expect(getByLabelText('Reminder time').props.value).toBe('20:00');
     expect(queryByLabelText('Loading reminder settings')).toBeNull();
     expect(getByText('Daily reminder')).toBeTruthy();
-    expect(getByRole('button', { name: 'Save reminder' }).props.accessibilityState.disabled).toBe(false);
+    expect(getByRole('button', { name: 'Save reminder' }).props.accessibilityState.disabled).toBe(true);
+  });
+
+  it('blocks saving defaults after a failed load and recovers through retry', async () => {
+    database.getFirstAsync.mockImplementation((query: string) =>
+      query.includes('app_settings')
+        ? Promise.resolve({ language: savedLanguage })
+        : Promise.reject(new Error('database unavailable')),
+    );
+    const { getByLabelText, getByRole, getByTestId, queryByTestId } = await renderReminderScreen();
+
+    await waitFor(() => expect(getByTestId('reminder-message').props.children).toBe(
+      'Reminder settings could not be loaded. Try again.',
+    ));
+    expect(getByLabelText('Enable daily reminder').props.accessibilityState.disabled).toBe(true);
+    expect(getByLabelText('Reminder time').props.editable).toBe(false);
+    expect(getByRole('button', { name: 'Save reminder' }).props.accessibilityState.disabled).toBe(true);
+    expect(database.runAsync).not.toHaveBeenCalled();
+
+    database.getFirstAsync.mockImplementation((query: string) =>
+      Promise.resolve(query.includes('app_settings') ? { language: savedLanguage } : null),
+    );
+    await fireEvent.press(getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(queryByTestId('reminder-message')).toBeNull());
+    expect(getByLabelText('Enable daily reminder').props.accessibilityState.disabled).toBe(false);
+    expect(database.runAsync).not.toHaveBeenCalled();
   });
 
   it('rejects invalid time without persisting or requesting notification permission', async () => {
     const { getByLabelText, getByRole, getByTestId } = await renderReminderScreen();
 
+    await fireEvent.changeText(getByLabelText('Reminder time'), '25:00');
     await waitFor(() =>
       expect(getByRole('button', { name: 'Save reminder' }).props.accessibilityState.disabled).toBe(false),
     );
-    await fireEvent.changeText(getByLabelText('Reminder time'), '25:00');
     await fireEvent.press(getByRole('button', { name: 'Save reminder' }));
 
     expect(getByTestId('reminder-message').props.children).toBe('Enter a valid 24-hour time, such as 20:00.');
@@ -84,10 +110,10 @@ describe('ReminderSettingsScreen', () => {
     jest.spyOn(AndroidReminderScheduler.prototype, 'requestPermission').mockResolvedValue(false);
     const { getByLabelText, getByRole, getByTestId } = await renderReminderScreen();
 
+    await fireEvent(getByLabelText('Enable daily reminder'), 'valueChange', true);
     await waitFor(() =>
       expect(getByRole('button', { name: 'Save reminder' }).props.accessibilityState.disabled).toBe(false),
     );
-    await fireEvent(getByLabelText('Enable daily reminder'), 'valueChange', true);
     await fireEvent.press(getByRole('button', { name: 'Save reminder' }));
 
     await waitFor(() =>
@@ -102,9 +128,6 @@ describe('ReminderSettingsScreen', () => {
     const dismissKeyboard = jest.spyOn(Keyboard, 'dismiss');
     const { getByLabelText, getByRole, getByTestId } = await renderReminderScreen();
 
-    await waitFor(() =>
-      expect(getByRole('button', { name: 'Save reminder' }).props.accessibilityState.disabled).toBe(false),
-    );
     const timeInput = getByLabelText('Reminder time');
     expect(timeInput.props.returnKeyType).toBe('done');
     await fireEvent(timeInput, 'submitEditing');
@@ -112,6 +135,9 @@ describe('ReminderSettingsScreen', () => {
 
     await fireEvent.changeText(timeInput, '21:15');
     await fireEvent(getByLabelText('Enable daily reminder'), 'valueChange', true);
+    await waitFor(() =>
+      expect(getByRole('button', { name: 'Save reminder' }).props.accessibilityState.disabled).toBe(false),
+    );
     await fireEvent.press(getByRole('button', { name: 'Save reminder' }));
 
     await waitFor(() =>

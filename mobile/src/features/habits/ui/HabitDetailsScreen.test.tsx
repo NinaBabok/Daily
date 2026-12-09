@@ -71,8 +71,8 @@ describe('HabitDetailsScreen', () => {
   it('returns to the previous screen using the accessible back action', async () => {
     const { getByLabelText } = await mountDetails();
 
-    await waitFor(() => expect(getByLabelText('Back to today')).toBeTruthy());
-    await fireEvent.press(getByLabelText('Back to today'));
+    await waitFor(() => expect(getByLabelText('Back')).toBeTruthy());
+    await fireEvent.press(getByLabelText('Back'));
 
     expect(router.back).toHaveBeenCalledTimes(1);
   });

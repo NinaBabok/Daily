@@ -134,19 +134,19 @@ export default function InsightsScreen() {
       ) : (
         <>
           <View className="mb-[14px] flex-row gap-3">
-            <View className="min-h-28 flex-1 justify-center rounded-[22px] bg-daily-ink p-[18px]">
+            <View className="min-h-28 flex-1 justify-center rounded-[22px] bg-daily-stat-card p-[18px]">
               <Text className="text-[32px] font-extrabold text-white">
                 {new Intl.NumberFormat(language).format(totalDone)}
               </Text>
-              <Text className="mt-[5px] text-[9px] font-bold tracking-[1.1px] text-daily-surface-muted">
+              <Text className="mt-[5px] text-[9px] font-bold tracking-[1.1px] text-daily-stat-label">
                 {t('insights.completions')}
               </Text>
             </View>
-            <View className="min-h-28 flex-1 justify-center rounded-[22px] bg-daily-ink p-[18px]">
+            <View className="min-h-28 flex-1 justify-center rounded-[22px] bg-daily-stat-card p-[18px]">
               <Text className="text-[32px] font-extrabold text-white">
                 {new Intl.NumberFormat(language).format(bestStreak)}
               </Text>
-              <Text className="mt-[5px] text-[9px] font-bold tracking-[1.1px] text-daily-surface-muted">
+              <Text className="mt-[5px] text-[9px] font-bold tracking-[1.1px] text-daily-stat-label">
                 {t('insights.bestStreak')}
               </Text>
             </View>

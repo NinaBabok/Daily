@@ -119,6 +119,9 @@ export default function ReminderSettingsScreen() {
   }, [retryAttempt, synchronize, t]);
 
   const save = async () => {
+    if (loading || loadFailed || saving || !hasUnsavedChanges) {
+      return;
+    }
     const time = parseReminderTime(timeInput);
     if (!time) {
       setMessage(t('settings.invalidTime'));
