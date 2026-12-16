@@ -9,6 +9,11 @@ export interface HabitSchedulePeriod {
   readonly scheduledDays: readonly Weekday[];
 }
 
+export interface HabitReminderTime {
+  readonly hour: number;
+  readonly minute: number;
+}
+
 export interface Habit {
   readonly id: number;
   readonly title: string;
@@ -16,6 +21,7 @@ export interface Habit {
   readonly emoji: string;
   readonly colorHex: string;
   readonly timeOfDay: HabitTimeOfDay;
+  readonly reminderTime: HabitReminderTime | null;
   readonly schedulePeriods: readonly HabitSchedulePeriod[];
   readonly startsOn: DateOnly;
   readonly inactiveFrom: DateOnly | null;
@@ -35,6 +41,7 @@ export interface HabitDraft {
   readonly colorHex: string;
   readonly timeOfDay: HabitTimeOfDay;
   readonly scheduledDays: readonly Weekday[];
+  readonly reminderTime: HabitReminderTime | null;
 }
 
 export interface HabitValidationResult {

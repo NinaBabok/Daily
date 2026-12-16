@@ -1,25 +1,36 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { jest, describe, expect, it, afterEach } from '@jest/globals';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 
 import type { DateOnly, Habit, HabitCompletion, HabitDraft } from '../domain/types';
 import { SQLiteHabitRepository } from '../data/SQLiteHabitRepository';
-import { router } from 'expo-router';
+import { androidReminderScheduler } from '@/src/features/reminders/data/AndroidReminderScheduler';
+import { router, useLocalSearchParams } from 'expo-router';
 import HabitListScreen from './HabitListScreen';
 import { formatDateOnly } from './DateSelectorStrip';
+
+let mockIsFocused = true;
 
 jest.mock('expo-sqlite', () => {
   const database = {};
   return { useSQLiteContext: jest.fn(() => database) };
 });
-jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), navigate: jest.fn(), setParams: jest.fn() },
+  useIsFocused: () => mockIsFocused,
+  useLocalSearchParams: jest.fn(() => ({})),
+}));
 jest.mock('@/src/shared/hooks/useToday', () => ({ useToday: () => '2025-12-10' }));
+jest.mock('@/src/features/reminders/data/AndroidReminderScheduler', () => ({
+  androidReminderScheduler: { requestPermission: jest.fn(), reconcileHabitReminders: jest.fn() },
+}));
 jest.mock('uniwind', () => ({
   useCSSVariable: () => '#6C63FF',
   withUniwind: (component: unknown) => component,
 }));
 
 const today = '2025-12-10' as DateOnly;
+const originalPlatform = Platform.OS;
 const readHabit: Habit = {
   id: 1,
   title: 'Read',
@@ -27,6 +38,7 @@ const readHabit: Habit = {
   emoji: '📖',
   colorHex: '#6C63FF',
   timeOfDay: 'morning',
+  reminderTime: null,
   schedulePeriods: [{ effectiveFrom: '2025-12-01' as DateOnly, scheduledDays: [0, 1, 2, 3, 4, 5, 6] }],
   startsOn: '2025-12-01' as DateOnly,
   inactiveFrom: null,
@@ -84,10 +96,15 @@ const createRepository = (initialHabits: readonly Habit[] = []) => {
       }
       return updated;
     }),
-    delete: jest.fn(async (id: number, inactiveFrom: DateOnly) => {
+    delete: jest.fn(async (id: number) => {
       const index = habits.findIndex((habit) => habit.id === id);
       if (index >= 0) {
-        habits[index] = { ...habits[index]!, inactiveFrom };
+        habits.splice(index, 1);
+      }
+      for (let completionIndex = completions.length - 1; completionIndex >= 0; completionIndex -= 1) {
+        if (completions[completionIndex]?.habitId === id) {
+          completions.splice(completionIndex, 1);
+        }
       }
     }),
     toggleCompletion: jest.fn(async (habitId: number, date: DateOnly, completedAt: number) => {
@@ -112,7 +129,9 @@ const mountScreen = async (habits: readonly Habit[] = []) => {
 };
 
 afterEach(() => {
+  mockIsFocused = true;
   jest.restoreAllMocks();
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatform });
 });
 
 describe('HabitListScreen', () => {
@@ -231,6 +250,63 @@ describe('HabitListScreen', () => {
     expect(queryByLabelText('More options for Read')).toBeNull();
   });
 
+  it('shows a reminder time in the habit metadata only when configured', async () => {
+    const timedHabit = { ...readHabit, reminderTime: { hour: 9, minute: 30 } };
+    const { getByLabelText, getByTestId } = await mountScreen([timedHabit, walkHabit]);
+
+    await waitFor(() => expect(getByLabelText('More options for Read')).toBeTruthy());
+
+    expect(getByTestId('habit-reminder-time-1').props.children).toBe('09:30');
+  });
+
+  it('shows the last saved reminder when returning to Today after editing it elsewhere', async () => {
+    const timedHabit = { ...readHabit, reminderTime: { hour: 9, minute: 30 } };
+    const { getByTestId, queryByTestId, repository, rerender } = await mountScreen([timedHabit]);
+    expect(getByTestId('habit-reminder-time-1').props.children).toBe('09:30');
+
+    const returnToTodayWith = async (habit: Habit) => {
+      mockIsFocused = false;
+      await rerender(<HabitListScreen />);
+      repository.listAll.mockResolvedValue([habit]);
+      mockIsFocused = true;
+      await rerender(<HabitListScreen />);
+    };
+
+    await returnToTodayWith({ ...timedHabit, reminderTime: { hour: 17, minute: 45 } });
+    expect(getByTestId('habit-reminder-time-1').props.children).toBe('17:45');
+
+    await returnToTodayWith(readHabit);
+    expect(queryByTestId('habit-reminder-time-1')).toBeNull();
+  });
+
+  it('saves the habit without a reminder when notification permission is denied', async () => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    const permissionRequest = jest
+      .spyOn(androidReminderScheduler, 'requestPermission')
+      .mockResolvedValue(false);
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const { getByLabelText, getByRole, getByTestId, repository } = await mountScreen();
+
+    await waitFor(() => expect(getByLabelText('Create a habit')).toBeTruthy());
+    await fireEvent.press(getByLabelText('Create a habit'));
+    await fireEvent.changeText(getByLabelText('Habit name'), 'Meditate');
+    await fireEvent(getByTestId('habit-reminder-switch'), 'valueChange', true);
+    await fireEvent.press(getByRole('button', { name: 'Save habit' }));
+
+    await waitFor(() =>
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Meditate', reminderTime: null }),
+        expect.any(Number),
+        today,
+      ),
+    );
+    expect(permissionRequest).toHaveBeenCalledTimes(1);
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Notifications are off',
+      'Your habit is saved, but notifications are disabled. You can enable them in your device settings.',
+    );
+  });
+
   it('opens the selected habit details route from its card', async () => {
     const { getByLabelText } = await mountScreen([readHabit]);
 
@@ -308,6 +384,59 @@ describe('HabitListScreen', () => {
     expect(getByLabelText('Complete Read').props.accessibilityState.disabled).toBe(false);
   });
 
+  it('returns to today when a general reminder is opened from a different date', async () => {
+    const params = jest.mocked(useLocalSearchParams).mockReturnValue({});
+    try {
+      const { getByLabelText, queryByRole, rerender } = await mountScreen([readHabit]);
+      await fireEvent.press(getByLabelText('Next day'));
+      expect(getByLabelText('Complete Read').props.accessibilityState.disabled).toBe(true);
+
+      params.mockReturnValue({ todayReminder: 'reminder:100' });
+      await rerender(<HabitListScreen />);
+      expect(queryByRole('button', { name: 'Back to today' })).toBeNull();
+      expect(getByLabelText('Complete Read').props.accessibilityState.disabled).toBe(false);
+    } finally {
+      params.mockReturnValue({});
+    }
+  });
+
+  it('does not show a weekday habit on weekends', async () => {
+    const weekdayHabit: Habit = {
+      ...readHabit,
+      schedulePeriods: [{ effectiveFrom: '2025-12-01' as DateOnly, scheduledDays: [1, 2, 3, 4, 5] as const }],
+    };
+    const { getByLabelText, getByTestId, queryByTestId } = await mountScreen([weekdayHabit]);
+
+    await waitFor(() => expect(getByTestId('habit-title-1')).toBeTruthy());
+    for (let day = 0; day < 3; day += 1) {
+      await fireEvent.press(getByLabelText('Next day'));
+    }
+
+    await waitFor(() => expect(queryByTestId('habit-title-1')).toBeNull());
+    await fireEvent.press(getByLabelText('Previous day'));
+    await waitFor(() => expect(getByTestId('habit-title-1')).toBeTruthy());
+  });
+
+  it('does not show a weekend-only habit during the week', async () => {
+    const weekendHabit: Habit = {
+      ...readHabit,
+      schedulePeriods: [{ effectiveFrom: '2025-12-01' as DateOnly, scheduledDays: [0, 6] as const }],
+    };
+    const { getByLabelText, getByTestId, queryByTestId } = await mountScreen([weekendHabit]);
+
+    await waitFor(() => expect(queryByTestId('habit-title-1')).toBeNull());
+    await fireEvent.press(getByLabelText('Next day'));
+    await fireEvent.press(getByLabelText('Next day'));
+    expect(queryByTestId('habit-title-1')).toBeNull();
+
+    await fireEvent.press(getByLabelText('Next day'));
+    await waitFor(() => expect(getByTestId('habit-title-1')).toBeTruthy());
+    await fireEvent.press(getByLabelText('Next day'));
+    await waitFor(() => expect(getByTestId('habit-title-1')).toBeTruthy());
+    await fireEvent.press(getByLabelText('Next day'));
+    await waitFor(() => expect(queryByTestId('habit-title-1')).toBeNull());
+  });
+
   it('opens edit from the habit action menu', async () => {
     const { getByLabelText, getByText, queryByTestId } = await mountScreen([readHabit]);
 
@@ -340,7 +469,7 @@ describe('HabitListScreen', () => {
 
   it('shows a delete confirmation and removes the habit after confirming', async () => {
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    const { getByLabelText, getByTestId, queryByTestId, repository } = await mountScreen([readHabit]);
+    const { getByLabelText, queryByTestId, repository } = await mountScreen([readHabit]);
 
     await waitFor(() => expect(getByLabelText('More options for Read')).toBeTruthy());
     await fireEvent.press(getByLabelText('More options for Read'));
@@ -348,9 +477,7 @@ describe('HabitListScreen', () => {
 
     expect(alertSpy).toHaveBeenCalledTimes(1);
     expect(alertSpy.mock.calls[0]?.[0]).toBe('Delete habit?');
-    expect(alertSpy.mock.calls[0]?.[1]).toBe(
-      '“Read” will be removed starting December 10, 2025. Earlier history will be kept.',
-    );
+    expect(alertSpy.mock.calls[0]?.[1]).toBe('“Read” and all its history will be permanently deleted.');
     const buttons = alertSpy.mock.calls[0]?.[2] ?? [];
     expect(buttons.map(({ text }) => text)).toEqual(['Cancel', 'Delete']);
     expect(buttons[0]?.style).toBe('cancel');
@@ -359,11 +486,11 @@ describe('HabitListScreen', () => {
     buttons.find(({ text }) => text === 'Delete')?.onPress?.();
 
     await waitFor(() => {
-      expect(repository.delete).toHaveBeenCalledWith(1, today);
+      expect(repository.delete).toHaveBeenCalledWith(1);
       expect(queryByTestId('habit-title-1')).toBeNull();
     });
     await fireEvent.press(getByLabelText('Previous day'));
-    expect(getByTestId('habit-title-1').props.children).toBe('Read');
+    expect(queryByTestId('habit-title-1')).toBeNull();
   });
 
   it('keeps the habit when delete confirmation is canceled', async () => {

@@ -10,6 +10,7 @@ const draft: HabitDraft = {
   colorHex: '#10b981',
   timeOfDay: 'evening',
   scheduledDays: [0, 1, 2, 3, 4, 5, 6],
+  reminderTime: null,
 };
 
 const habit: Habit = {
@@ -19,6 +20,7 @@ const habit: Habit = {
   emoji: '📖',
   colorHex: '#10B981',
   timeOfDay: 'evening',
+  reminderTime: null,
   schedulePeriods: [{ effectiveFrom: '2025-12-01' as DateOnly, scheduledDays: [0, 1, 2, 3, 4, 5, 6] }],
   startsOn: '2025-12-01' as DateOnly,
   inactiveFrom: null,
@@ -29,6 +31,7 @@ const makeRepository = (): jest.Mocked<HabitRepository> => ({
   listAll: jest.fn<HabitRepository['listAll']>(),
   create: jest.fn<HabitRepository['create']>().mockResolvedValue(habit),
   update: jest.fn<HabitRepository['update']>().mockResolvedValue(habit),
+  updateReminderTime: jest.fn<HabitRepository['updateReminderTime']>(),
   delete: jest.fn<HabitRepository['delete']>(),
   listCompletions: jest.fn<HabitRepository['listCompletions']>(),
   toggleCompletion: jest.fn<HabitRepository['toggleCompletion']>(),
@@ -127,17 +130,14 @@ describe('habit application use cases', () => {
     const repository = makeRepository();
     repository.delete.mockResolvedValue(undefined);
 
-    const inactiveFrom = '2025-12-10' as DateOnly;
-    await deleteHabit(repository, habit.id, inactiveFrom);
-    expect(repository.delete).toHaveBeenCalledWith(habit.id, inactiveFrom);
+    await deleteHabit(repository, habit.id);
+    expect(repository.delete).toHaveBeenCalledWith(habit.id);
   });
 
   it('propagates deletion failures for recoverable UI handling', async () => {
     const repository = makeRepository();
     repository.delete.mockRejectedValue(new Error('Storage unavailable'));
 
-    await expect(deleteHabit(repository, habit.id, '2025-12-10' as DateOnly)).rejects.toThrow(
-      'Storage unavailable',
-    );
+    await expect(deleteHabit(repository, habit.id)).rejects.toThrow('Storage unavailable');
   });
 });

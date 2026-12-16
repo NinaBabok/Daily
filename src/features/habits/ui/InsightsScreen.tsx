@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { addDays } from '../domain/date';
-import { calculateStreaks, isScheduledOn } from '../domain/rules';
+import { calculateAllHabitsStreaks, calculateStreaks, isScheduledOn } from '../domain/rules';
 import type { DateOnly, Habit } from '../domain/types';
 import { SQLiteHabitRepository } from '../data/SQLiteHabitRepository';
 import { useToday } from '@/src/shared/hooks/useToday';
@@ -77,16 +77,27 @@ export default function InsightsScreen() {
   const streaks = progress.map(({ habit, dates }) =>
     calculateStreaks(habit.schedulePeriods, dates, today, today, habit.startsOn, habit.inactiveFrom),
   );
-  const totalDone = progress.reduce(
-    (sum, { habit, dates }) =>
-      sum +
-      dates.filter(
-        (date) =>
-          date >= habit.startsOn && date <= today && (!habit.inactiveFrom || date < habit.inactiveFrom),
-      ).length,
-    0,
+  const completionDatesByHabit = new Map<number, readonly DateOnly[]>();
+  for (const { habit, dates } of progress) {
+    completionDatesByHabit.set(habit.id, dates);
+  }
+  const allHabitsStreaks = calculateAllHabitsStreaks(
+    progress.map(({ habit }) => habit),
+    completionDatesByHabit,
+    today,
   );
-  const bestStreak = streaks.reduce((best, streak) => Math.max(best, streak.best), 0);
+  const bestSingleHabit = progress.reduce<{ readonly habit: Habit; readonly streak: number } | null>(
+    (best, { habit }, index) => {
+      const streak = streaks[index]?.best ?? 0;
+      return !best || streak > best.streak ? { habit, streak } : best;
+    },
+    null,
+  );
+  const formatDays = (count: number) =>
+    t('insights.days', {
+      count,
+      formattedCount: new Intl.NumberFormat(language).format(count),
+    });
   const week = Array.from({ length: 7 }, (_, index) => addDays(today, index - 6));
   const weekProgress = week.map((date) => {
     const scheduled = progress.filter(({ habit }) =>
@@ -144,20 +155,48 @@ export default function InsightsScreen() {
         ) : (
           <>
             <View className="mb-[14px] flex-row gap-3">
-              <View className="min-h-28 flex-1 justify-center rounded-[22px] bg-daily-stat-card p-[18px]">
-                <Text className="text-[32px] font-extrabold text-white">
-                  {new Intl.NumberFormat(language).format(totalDone)}
+              <View
+                testID="best-all-habits-streak"
+                className="min-h-28 flex-1 justify-center rounded-[22px] bg-daily-stat-card p-[18px]"
+              >
+                <Text
+                  testID="best-all-habits-streak-value"
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  className="text-[25px] font-extrabold text-white"
+                >
+                  {formatDays(allHabitsStreaks.best)}
                 </Text>
-                <Text className="mt-[5px] text-[9px] font-bold tracking-[1.1px] text-daily-stat-label">
-                  {t('insights.completions')}
+                <Text className="mt-[5px] text-xs font-bold tracking-[1.1px] text-daily-stat-label">
+                  {t('insights.bestAllHabitsStreak')}
+                </Text>
+                <Text testID="current-all-habits-streak" className="mt-2 text-sm text-daily-stat-label">
+                  {t('insights.currentAllHabitsStreak', { days: formatDays(allHabitsStreaks.current) })}
                 </Text>
               </View>
-              <View className="min-h-28 flex-1 justify-center rounded-[22px] bg-daily-stat-card p-[18px]">
-                <Text className="text-[32px] font-extrabold text-white">
-                  {new Intl.NumberFormat(language).format(bestStreak)}
+              <View
+                testID="best-single-habit-streak"
+                className="min-h-28 flex-1 justify-center rounded-[22px] bg-daily-stat-card p-[18px]"
+              >
+                <Text
+                  testID="best-single-habit-streak-value"
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  className="text-[25px] font-extrabold text-white"
+                >
+                  {formatDays(bestSingleHabit?.streak ?? 0)}
                 </Text>
-                <Text className="mt-[5px] text-[9px] font-bold tracking-[1.1px] text-daily-stat-label">
-                  {t('insights.bestStreak')}
+                <Text
+                  testID="best-single-habit-streak-name"
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                  className="mt-1 text-xs font-semibold text-daily-stat-label"
+                >
+                  {bestSingleHabit?.habit.title ?? ''}
+                </Text>
+                <Text className="mt-[3px] text-xs font-bold tracking-[1.1px] text-daily-stat-label">
+                  {t('insights.bestSingleHabitStreak')}
                 </Text>
               </View>
             </View>
@@ -170,7 +209,7 @@ export default function InsightsScreen() {
                   const day = formatDateOnly(date, { weekday: 'short' }, language);
                   return (
                     <View key={date} className="h-full flex-1 items-center justify-end">
-                      <Text className="mb-[7px] text-[9px] text-daily-muted">
+                      <Text className="mb-[7px] text-xs text-daily-muted">
                         {scheduled
                           ? `${new Intl.NumberFormat(language).format(completed)}/${new Intl.NumberFormat(language).format(scheduled)}`
                           : '—'}
@@ -192,7 +231,7 @@ export default function InsightsScreen() {
                         />
                       </View>
                       <Text
-                        className={`mt-2 text-[10px] uppercase ${date === today ? 'font-extrabold text-daily-accent-dark' : 'text-daily-muted'}`}
+                        className={`mt-2 text-xs uppercase ${date === today ? 'font-extrabold text-daily-accent-dark' : 'text-daily-muted'}`}
                       >
                         {day}
                       </Text>
@@ -218,7 +257,7 @@ export default function InsightsScreen() {
                     <Text numberOfLines={1} className="flex-1 text-[13px] font-semibold text-daily-body">
                       {habit.title}
                     </Text>
-                    <Text className="text-xs font-extrabold text-daily-accent">
+                    <Text className="text-xs font-extrabold text-daily-accent-dark">
                       {t('insights.days', {
                         count: streaks[index]?.current ?? 0,
                         formattedCount: new Intl.NumberFormat(language).format(streaks[index]?.current ?? 0),

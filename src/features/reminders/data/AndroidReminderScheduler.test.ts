@@ -1,12 +1,13 @@
 import { Platform } from 'react-native';
-import type * as Notifications from 'expo-notifications';
+import * as Notifications from 'expo-notifications';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { AndroidReminderScheduler } from './AndroidReminderScheduler';
 
 jest.mock('expo-notifications', () => ({
   AndroidImportance: { DEFAULT: 3 },
-  SchedulableTriggerInputTypes: { DAILY: 'daily' },
+  AndroidNotificationVisibility: { PRIVATE: 2 },
+  SchedulableTriggerInputTypes: { DAILY: 'daily', DATE: 'date' },
 }));
 
 describe('AndroidReminderScheduler', () => {
@@ -30,9 +31,10 @@ describe('AndroidReminderScheduler', () => {
           content: {
             title: 'Daily habit reminder',
             body: 'Take a moment for your daily habits.',
+            data: { type: 'daily-general-reminder' },
           },
           trigger: { type: 'daily', hour: 20, minute: 0 },
-        } as Notifications.NotificationRequest,
+        } as unknown as Notifications.NotificationRequest,
       ],
       scheduleNotificationAsync: async () => {
         scheduleCalls += 1;
@@ -69,6 +71,7 @@ describe('AndroidReminderScheduler', () => {
     expect(requestedText).toMatchObject({
       title: 'Daily habit reminder',
       body: 'Take a moment for your daily habits.',
+      data: { type: 'daily-general-reminder' },
     });
   });
 
@@ -131,5 +134,126 @@ describe('AndroidReminderScheduler', () => {
 
     await expect(scheduler.requestPermission()).resolves.toBe(false);
     expect(permissionRequested).toBe(true);
+  });
+
+  it('updates old habit reminder titles and reuses them until the name or language changes', async () => {
+    const scheduled: Notifications.NotificationRequest[] = [];
+    let scheduleCalls = 0;
+    const notifications = {
+      setNotificationChannelAsync: async () => null,
+      getPermissionsAsync: async () => ({ granted: true }),
+      getAllScheduledNotificationsAsync: async () => scheduled,
+      scheduleNotificationAsync: async (request: {
+        content: Notifications.NotificationContentInput;
+        trigger: Notifications.NotificationTriggerInput;
+      }) => {
+        scheduleCalls += 1;
+        scheduled.push({
+          identifier: `habit-${scheduleCalls}`,
+          content: request.content,
+          trigger: request.trigger,
+        } as Notifications.NotificationRequest);
+        return `habit-${scheduleCalls}`;
+      },
+      cancelScheduledNotificationAsync: async (identifier: string) => {
+        const index = scheduled.findIndex((request) => request.identifier === identifier);
+        if (index >= 0) {
+          scheduled.splice(index, 1);
+        }
+      },
+    } as unknown as typeof import('expo-notifications');
+    const scheduler = new AndroidReminderScheduler(notifications);
+    const occurrence = {
+      habitId: 7,
+      habitTitle: 'Read',
+      date: '2025-12-01' as import('@/src/features/habits/domain/types').DateOnly,
+      scheduledAt: new Date(2025, 11, 1, 8, 30).getTime(),
+    };
+    scheduled.push({
+      identifier: 'legacy-habit-title',
+      content: {
+        title: occurrence.habitTitle,
+        subtitle: null,
+        body: 'Tap to open this habit in Daily.',
+        data: {
+          type: 'daily-habit-reminder',
+          habitId: occurrence.habitId,
+          date: occurrence.date,
+          scheduledAt: occurrence.scheduledAt,
+        },
+        categoryIdentifier: null,
+        sound: null,
+        threadIdentifier: null,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: new Date(occurrence.scheduledAt),
+      },
+    });
+
+    await scheduler.reconcileHabitReminders([occurrence], 'en');
+    await scheduler.reconcileHabitReminders([occurrence], 'en');
+
+    expect(scheduleCalls).toBe(1);
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]).toMatchObject({
+      content: {
+        title: 'It’s time for Read',
+        body: 'Tap to open this habit in Daily.',
+        data: {
+          type: 'daily-habit-reminder',
+          habitId: 7,
+          date: '2025-12-01',
+          scheduledAt: occurrence.scheduledAt,
+        },
+      },
+      trigger: { type: 'date', date: new Date(occurrence.scheduledAt) },
+    });
+
+    await scheduler.reconcileHabitReminders([{ ...occurrence, habitTitle: 'Read a book' }], 'en');
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]).toMatchObject({
+      identifier: 'habit-2',
+      content: { title: 'It’s time for Read a book' },
+    });
+
+    await scheduler.reconcileHabitReminders([{ ...occurrence, habitTitle: 'Read a book' }], 'fr');
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]?.content.title).toBe('C’est le moment de Read a book');
+  });
+
+  it('cancels stale habit occurrences after completion or when permission is revoked', async () => {
+    const canceled: string[] = [];
+    const notifications = {
+      setNotificationChannelAsync: async () => null,
+      getPermissionsAsync: async () => ({ granted: false }),
+      getAllScheduledNotificationsAsync: async () => [
+        {
+          identifier: 'habit-stale',
+          content: {
+            title: null,
+            subtitle: null,
+            body: null,
+            data: {
+              type: 'daily-habit-reminder',
+              habitId: 7,
+              date: '2025-12-01',
+              scheduledAt: new Date(2025, 11, 1, 8, 30).getTime(),
+            },
+            categoryIdentifier: null,
+            sound: null,
+          },
+          trigger: { type: 'date' },
+        } as unknown as Notifications.NotificationRequest,
+      ],
+      cancelScheduledNotificationAsync: async (identifier: string) => {
+        canceled.push(identifier);
+      },
+    } as unknown as typeof import('expo-notifications');
+    const scheduler = new AndroidReminderScheduler(notifications);
+
+    await scheduler.reconcileHabitReminders([], 'en');
+
+    expect(canceled).toEqual(['habit-stale']);
   });
 });

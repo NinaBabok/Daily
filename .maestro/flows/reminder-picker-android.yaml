@@ -1,0 +1,33 @@
+appId: com.dailyhabits.mobile
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: language-option-en
+- tapOn:
+    id: language-option-en
+- scrollUntilVisible:
+    element:
+      id: reminder-time-picker
+- tapOn:
+    id: reminder-time-picker
+- pressKey: Back
+- assertVisible: 'Choose reminder time, currently 20:00'
+- tapOn:
+    id: reminder-time-picker
+- swipe:
+    from:
+      text: '00'
+    direction: UP
+    duration: 650
+- waitForAnimationToEnd
+- tapOn:
+    id: android:id/button1
+- assertNotVisible: 'Choose reminder time, currently 20:00'
+- scrollUntilVisible:
+    element:
+      id: reminder-message
+- assertVisible: 'Reminder time saved. Reminders are off.'

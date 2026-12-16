@@ -10,17 +10,17 @@ export default function TabLayout() {
     '--color-daily-surface',
     '--color-daily-border',
     '--color-daily-subtle',
-    '--color-daily-accent',
+    '--color-daily-accent-dark',
   ]);
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: accent ?? '#6C63FF',
-        tabBarInactiveTintColor: subtle ?? '#898696',
+        tabBarActiveTintColor: accent ?? '#5148E5',
+        tabBarInactiveTintColor: subtle ?? '#686575',
         tabBarStyle: { backgroundColor: surface ?? '#FFFFFF', borderTopColor: border ?? '#F0EEF5' },
-        tabBarLabelStyle: { fontWeight: '600' },
+        tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
       }}
     >
       <Tabs.Screen

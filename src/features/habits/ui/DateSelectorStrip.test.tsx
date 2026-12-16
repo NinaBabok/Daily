@@ -1,5 +1,7 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import { describe, expect, it, jest } from '@jest/globals';
+import { Animated, PanResponder } from 'react-native';
+import type { GestureResponderEvent, PanResponderGestureState } from 'react-native';
 
 import type { DateOnly } from '../domain/types';
 import { DateSelectorStrip, formatDateOnly } from './DateSelectorStrip';
@@ -44,6 +46,65 @@ describe('DateSelectorStrip', () => {
 
     expect(onSelectDate).toHaveBeenNthCalledWith(1, tomorrow);
     expect(onSelectDate).toHaveBeenNthCalledWith(2, tomorrow);
+  });
+
+  it('browses in either direction without changing the open date until a date is tapped', async () => {
+    const today = '2025-12-10' as DateOnly;
+    const tomorrow = '2025-12-11' as DateOnly;
+    const laterDate = '2025-12-14' as DateOnly;
+    const labelFor = (date: DateOnly) =>
+      `Select ${formatDateOnly(date, { weekday: 'long', month: 'long', day: 'numeric' })}`;
+    const onSelectDate = jest.fn<(date: DateOnly) => void>();
+    const createResponder = jest.spyOn(PanResponder, 'create');
+    const spring = jest.spyOn(Animated, 'spring').mockImplementation(() => ({
+      start: (callback) => callback?.({ finished: true }),
+      stop: () => undefined,
+      reset: () => undefined,
+    }));
+    const { getByTestId, getByRole, queryByRole } = await render(
+      <DateSelectorStrip selectedDate={today} onSelectDate={onSelectDate} getDayStatus={() => null} />,
+    );
+    await act(() => {
+      getByTestId('date-selector-strip').props.onLayout({
+        nativeEvent: { layout: { width: 280, height: 62, x: 0, y: 0 } },
+      });
+    });
+    const responder = createResponder.mock.calls.at(-1)?.[0];
+    expect(responder).toBeDefined();
+    const event = {} as GestureResponderEvent;
+    const gesture: PanResponderGestureState = {
+      stateID: 1,
+      moveX: 0,
+      moveY: 0,
+      x0: 0,
+      y0: 0,
+      dx: -25,
+      dy: 2,
+      vx: -0.1,
+      vy: 0,
+      numberActiveTouches: 1,
+    };
+    expect(responder?.onMoveShouldSetPanResponder?.(event, gesture)).toBe(true);
+    expect(queryByRole('button', { name: labelFor(laterDate) })).toBeNull();
+    await act(() => {
+      responder?.onPanResponderMove?.(event, gesture);
+      responder?.onPanResponderRelease?.(event, gesture);
+    });
+    expect(getByRole('button', { name: labelFor(laterDate) })).toBeTruthy();
+    expect(getByRole('button', { name: labelFor(today) }).props.accessibilityState.selected).toBe(true);
+
+    const updatedResponder = createResponder.mock.calls.at(-1)?.[0];
+    await act(() => updatedResponder?.onPanResponderRelease?.(event, { ...gesture, dx: 12, vx: 0.6 }));
+    expect(queryByRole('button', { name: labelFor(laterDate) })).toBeNull();
+
+    expect(responder?.onMoveShouldSetPanResponder?.(event, { ...gesture, dx: 10, dy: 80 })).toBe(false);
+    await act(() => responder?.onPanResponderRelease?.(event, { ...gesture, dx: 10, vx: 0.1 }));
+    expect(queryByRole('button', { name: labelFor(laterDate) })).toBeNull();
+    expect(onSelectDate).not.toHaveBeenCalled();
+    await fireEvent.press(getByRole('button', { name: labelFor(tomorrow) }));
+    expect(onSelectDate).toHaveBeenCalledWith(tomorrow);
+    spring.mockRestore();
+    createResponder.mockRestore();
   });
 
   it('shows pending and complete markers with accessible status hints', async () => {

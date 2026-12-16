@@ -35,6 +35,17 @@ export function validateHabitDraft(draft: HabitDraft): HabitValidationResult {
     errors.timeOfDay = 'Choose a valid time of day.';
   }
   if (
+    draft.reminderTime !== null &&
+    (!Number.isInteger(draft.reminderTime.hour) ||
+      draft.reminderTime.hour < 0 ||
+      draft.reminderTime.hour > 23 ||
+      !Number.isInteger(draft.reminderTime.minute) ||
+      draft.reminderTime.minute < 0 ||
+      draft.reminderTime.minute > 59)
+  ) {
+    errors.reminderTime = 'Choose a valid reminder time.';
+  }
+  if (
     draft.scheduledDays.length === 0 ||
     draft.scheduledDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6) ||
     new Set(draft.scheduledDays).size !== draft.scheduledDays.length
@@ -87,6 +98,51 @@ export function isHabitCompletedOn(
   date: DateOnly,
 ): boolean {
   return completions.some((completion) => completion.habitId === habitId && completion.date === date);
+}
+
+export function calculateAllHabitsStreaks(
+  habits: readonly Habit[],
+  completionDatesByHabit: ReadonlyMap<number, readonly DateOnly[]>,
+  today: DateOnly,
+): HabitStreak {
+  if (habits.length === 0 || !parseDateOnly(today)) {
+    return { current: 0, best: 0 };
+  }
+
+  const completedDatesByHabit = new Map<number, ReadonlySet<DateOnly>>();
+  for (const [habitId, dates] of completionDatesByHabit) {
+    completedDatesByHabit.set(habitId, new Set(dates));
+  }
+
+  let firstDate = habits[0]!.startsOn;
+  for (const habit of habits) {
+    if (compareDateOnly(habit.startsOn, firstDate) < 0) {
+      firstDate = habit.startsOn;
+    }
+  }
+
+  let currentStreak = 0;
+  let bestStreak = 0;
+  for (let date = firstDate; compareDateOnly(date, today) <= 0; date = addDays(date, 1)) {
+    const scheduledHabits = habits.filter((habit) =>
+      isScheduledOn(habit.schedulePeriods, date, habit.startsOn, habit.inactiveFrom),
+    );
+    if (scheduledHabits.length === 0) {
+      continue;
+    }
+
+    const allScheduledHabitsCompleted = scheduledHabits.every((habit) =>
+      completedDatesByHabit.get(habit.id)?.has(date),
+    );
+    if (allScheduledHabitsCompleted) {
+      currentStreak += 1;
+      bestStreak = Math.max(bestStreak, currentStreak);
+    } else if (date !== today) {
+      currentStreak = 0;
+    }
+  }
+
+  return { current: currentStreak, best: bestStreak };
 }
 
 export function filterHabits(habits: readonly Habit[], filter: 'all' | Habit['timeOfDay']): Habit[] {

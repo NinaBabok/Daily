@@ -4,6 +4,9 @@ appId: com.dailyhabits.mobile
     clearState: true
 - tapOn:
     id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: language-option-en
 - tapOn:
     id: language-option-en
 - tapOn:
@@ -24,6 +27,9 @@ appId: com.dailyhabits.mobile
     commands:
       - tapOn:
           point: '92%, 92%'
+- scrollUntilVisible:
+    element:
+      id: save-habit-button
 - tapOn:
     id: save-habit-button
 - assertNotVisible:
@@ -31,11 +37,12 @@ appId: com.dailyhabits.mobile
 - assertVisible:
     id: habit-completion-.*
 - tapOn:
-    id: habit-edit-.*
+    id: habit-menu-.*
+- tapOn: 'Edit Maestro habit'
 - tapOn:
     id: habit-name-input
-- eraseText: 20
-- inputText: 'Maestro habit edited'
+    point: '95%,50%'
+- inputText: ' edited'
 - hideKeyboard
 - runFlow:
     when:
@@ -43,6 +50,9 @@ appId: com.dailyhabits.mobile
     commands:
       - tapOn:
           point: '92%, 92%'
+- scrollUntilVisible:
+    element:
+      id: save-habit-button
 - tapOn:
     id: save-habit-button
 - assertNotVisible:
@@ -80,13 +90,15 @@ appId: com.dailyhabits.mobile
     id: habit-completion-.*
     checked: true
 - tapOn:
-    id: habit-delete-.*
+    id: habit-menu-.*
+- tapOn: 'Delete Maestro habit edited'
 - assertVisible: 'Delete habit?'
 - tapOn:
     text: Cancel
 - assertVisible: 'Maestro habit edited'
 - tapOn:
-    id: habit-delete-.*
+    id: habit-menu-.*
+- tapOn: 'Delete Maestro habit edited'
 - assertVisible: 'Delete habit?'
 - tapOn:
     text: Delete

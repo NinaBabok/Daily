@@ -12,6 +12,7 @@ const draft: HabitDraft = {
   colorHex: '#10B981',
   timeOfDay: 'evening',
   scheduledDays: [1, 2, 3, 4, 5],
+  reminderTime: null,
 };
 
 const habitRow = {
@@ -21,6 +22,8 @@ const habitRow = {
   emoji: '📖',
   color_hex: '#10B981',
   time_of_day: 'evening' as const,
+  reminder_hour: null,
+  reminder_minute: null,
   starts_on: '2025-12-01',
   inactive_from: null,
   created_at: 123,
@@ -49,7 +52,7 @@ interface FakeDatabase extends FakeTransaction {
   >;
 }
 
-const makeDatabase = (version = 7): FakeDatabase => {
+const makeDatabase = (version = 10): FakeDatabase => {
   const database = {} as FakeDatabase;
   database.getFirstAsync = jest
     .fn<GetFirst>()
@@ -76,7 +79,7 @@ describe('SQLite habit persistence', () => {
     expect(schema).toContain('CREATE TABLE habit_completions');
     expect(schema).toContain('CREATE TABLE reminder_preferences');
     expect(schema).toContain('CREATE TABLE app_settings');
-    expect(schema).toContain('PRAGMA user_version = 7');
+    expect(schema).toContain('PRAGMA user_version = 10');
     expect(schema).not.toContain('frequency TEXT');
     expect(schema).not.toContain('scheduled_days TEXT');
     expect(schema).not.toContain('archived_at');
@@ -95,6 +98,7 @@ describe('SQLite habit persistence', () => {
         emoji: '📖',
         colorHex: '#10B981',
         timeOfDay: 'evening',
+        reminderTime: null,
         schedulePeriods: [{ effectiveFrom: '2025-12-01', scheduledDays: [1, 2, 3, 4, 5] }],
         startsOn: '2025-12-01',
         inactiveFrom: null,
@@ -105,7 +109,10 @@ describe('SQLite habit persistence', () => {
 
   it('toggles a completion inside an exclusive transaction', async () => {
     const database = makeDatabase();
-    database.getFirstAsync.mockReset().mockResolvedValueOnce({ user_version: 7 }).mockResolvedValueOnce(null);
+    database.getFirstAsync
+      .mockReset()
+      .mockResolvedValueOnce({ user_version: 10 })
+      .mockResolvedValueOnce(null);
     database.withExclusiveTransactionAsync.mockImplementation(async (callback) => callback(database));
 
     const repository = await SQLiteHabitRepository.create(asSQLiteDatabase(database));
@@ -124,7 +131,7 @@ describe('SQLite habit persistence', () => {
     const database = makeDatabase();
     database.getFirstAsync
       .mockReset()
-      .mockResolvedValueOnce({ user_version: 7 })
+      .mockResolvedValueOnce({ user_version: 10 })
       .mockResolvedValueOnce(habitRow);
     database.getAllAsync.mockResolvedValue([scheduleRow]);
     const repository = await SQLiteHabitRepository.create(asSQLiteDatabase(database));
@@ -144,7 +151,7 @@ describe('SQLite habit persistence', () => {
     const database = makeDatabase();
     database.getFirstAsync
       .mockReset()
-      .mockResolvedValueOnce({ user_version: 7 })
+      .mockResolvedValueOnce({ user_version: 10 })
       .mockResolvedValueOnce({ starts_on: '2025-12-01' })
       .mockResolvedValueOnce({ weekday_mask: 62 })
       .mockResolvedValueOnce(habitRow);
@@ -168,16 +175,26 @@ describe('SQLite habit persistence', () => {
     );
   });
 
-  it('marks a habit inactive without deleting its completion history', async () => {
+  it('updates only the per-habit reminder time', async () => {
     const database = makeDatabase();
     const repository = await SQLiteHabitRepository.create(asSQLiteDatabase(database));
 
-    await repository.delete(4, '2025-12-10' as DateOnly);
+    await repository.updateReminderTime(4, { hour: 8, minute: 30 });
 
     expect(database.runAsync).toHaveBeenCalledWith(
-      'UPDATE habits SET inactive_from = ? WHERE id = ?',
-      '2025-12-10',
+      'UPDATE habits SET reminder_hour = ?, reminder_minute = ? WHERE id = ?',
+      8,
+      30,
       4,
     );
+  });
+
+  it('deletes a habit and relies on foreign-key cascades for its history', async () => {
+    const database = makeDatabase();
+    const repository = await SQLiteHabitRepository.create(asSQLiteDatabase(database));
+
+    await repository.delete(4);
+
+    expect(database.runAsync).toHaveBeenCalledWith('DELETE FROM habits WHERE id = ?', 4);
   });
 });

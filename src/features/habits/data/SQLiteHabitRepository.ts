@@ -6,6 +6,7 @@ import type {
   Habit,
   HabitCompletion,
   HabitDraft,
+  HabitReminderTime,
   HabitSchedulePeriod,
   HabitTimeOfDay,
   Weekday,
@@ -20,6 +21,8 @@ interface HabitRow {
   emoji: string;
   color_hex: string;
   time_of_day: HabitTimeOfDay;
+  reminder_hour: number | null;
+  reminder_minute: number | null;
   starts_on: string;
   inactive_from: string | null;
   created_at: number;
@@ -63,6 +66,26 @@ function mapSchedule(row: ScheduleRow): HabitSchedulePeriod {
   return { effectiveFrom, scheduledDays: decodeWeekdayMask(row.weekday_mask) };
 }
 
+function mapReminderTime(row: HabitRow): HabitReminderTime | null {
+  const { reminder_hour: hour, reminder_minute: minute } = row;
+  if (hour === null && minute === null) {
+    return null;
+  }
+  if (
+    hour === null ||
+    minute === null ||
+    !Number.isInteger(hour) ||
+    hour < 0 ||
+    hour > 23 ||
+    !Number.isInteger(minute) ||
+    minute < 0 ||
+    minute > 59
+  ) {
+    throw new Error(`Stored reminder time is invalid for habit ${row.id}.`);
+  }
+  return { hour, minute };
+}
+
 function mapHabit(row: HabitRow, scheduleRows: readonly ScheduleRow[]): Habit {
   const startsOn = parseDateOnly(row.starts_on);
   if (!startsOn) {
@@ -90,6 +113,7 @@ function mapHabit(row: HabitRow, scheduleRows: readonly ScheduleRow[]): Habit {
     emoji: row.emoji,
     colorHex: row.color_hex,
     timeOfDay: row.time_of_day,
+    reminderTime: mapReminderTime(row),
     schedulePeriods,
     startsOn,
     inactiveFrom,
@@ -102,7 +126,6 @@ export class SQLiteHabitRepository implements HabitRepository {
 
   static async create(database: SQLiteDatabase): Promise<SQLiteHabitRepository> {
     await migrateDatabase(database);
-    await database.execAsync('PRAGMA foreign_keys = ON;');
     return new SQLiteHabitRepository(database);
   }
 
@@ -130,13 +153,16 @@ export class SQLiteHabitRepository implements HabitRepository {
     let id = 0;
     await this.database.withExclusiveTransactionAsync(async (transaction) => {
       const result = await transaction.runAsync(
-        `INSERT INTO habits (title, description, emoji, color_hex, time_of_day, starts_on, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO habits (
+           title, description, emoji, color_hex, time_of_day, reminder_hour, reminder_minute, starts_on, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         draft.title,
         draft.description,
         draft.emoji,
         draft.colorHex,
         draft.timeOfDay,
+        draft.reminderTime?.hour ?? null,
+        draft.reminderTime?.minute ?? null,
         startsOn,
         createdAt,
       );
@@ -158,13 +184,16 @@ export class SQLiteHabitRepository implements HabitRepository {
     const weekdayMask = encodeWeekdayMask(draft.scheduledDays);
     await this.database.withExclusiveTransactionAsync(async (transaction) => {
       const result = await transaction.runAsync(
-        `UPDATE habits SET title = ?, description = ?, emoji = ?, color_hex = ?, time_of_day = ?
+        `UPDATE habits SET title = ?, description = ?, emoji = ?, color_hex = ?, time_of_day = ?,
+         reminder_hour = ?, reminder_minute = ?
          WHERE id = ?`,
         draft.title,
         draft.description,
         draft.emoji,
         draft.colorHex,
         draft.timeOfDay,
+        draft.reminderTime?.hour ?? null,
+        draft.reminderTime?.minute ?? null,
         id,
       );
       if (result.changes === 0) {
@@ -206,15 +235,32 @@ export class SQLiteHabitRepository implements HabitRepository {
     return this.getHabitOrThrow(id);
   }
 
-  async delete(id: number, inactiveFrom: DateOnly): Promise<void> {
-    if (!parseDateOnly(inactiveFrom)) {
-      throw new Error('Habit end date is invalid.');
+  async updateReminderTime(id: number, reminderTime: HabitReminderTime | null): Promise<void> {
+    if (
+      reminderTime !== null &&
+      (!Number.isInteger(reminderTime.hour) ||
+        reminderTime.hour < 0 ||
+        reminderTime.hour > 23 ||
+        !Number.isInteger(reminderTime.minute) ||
+        reminderTime.minute < 0 ||
+        reminderTime.minute > 59)
+    ) {
+      throw new Error('Habit reminder time is invalid.');
     }
+
     const result = await this.database.runAsync(
-      'UPDATE habits SET inactive_from = ? WHERE id = ?',
-      inactiveFrom,
+      'UPDATE habits SET reminder_hour = ?, reminder_minute = ? WHERE id = ?',
+      reminderTime?.hour ?? null,
+      reminderTime?.minute ?? null,
       id,
     );
+    if (result.changes === 0) {
+      throw new Error(`Habit ${id} was not found.`);
+    }
+  }
+
+  async delete(id: number): Promise<void> {
+    const result = await this.database.runAsync('DELETE FROM habits WHERE id = ?', id);
     if (result.changes === 0) {
       throw new Error(`Habit ${id} was not found.`);
     }

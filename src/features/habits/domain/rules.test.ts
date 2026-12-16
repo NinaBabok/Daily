@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { addDays, dateOnlyFromLocalDate, parseDateOnly } from './date';
 import {
+  calculateAllHabitsStreaks,
   calculateStreaks,
   filterHabits,
   getScheduledDaysOn,
@@ -30,6 +31,7 @@ const draft: HabitDraft = {
   colorHex: '#10b981',
   timeOfDay: 'anytime',
   scheduledDays: [0, 1, 2, 3, 4, 5, 6],
+  reminderTime: null,
 };
 
 const habit = (id: number, timeOfDay: Habit['timeOfDay']): Habit => ({
@@ -39,6 +41,7 @@ const habit = (id: number, timeOfDay: Habit['timeOfDay']): Habit => ({
   emoji: '✨',
   colorHex: '#10B981',
   timeOfDay,
+  reminderTime: null,
   schedulePeriods: [{ effectiveFrom: date('2025-12-01'), scheduledDays: [0, 1, 2, 3, 4, 5, 6] }],
   startsOn: date('2025-12-01'),
   inactiveFrom: null,
@@ -73,6 +76,14 @@ describe('habit validation and schedule rules', () => {
     expect(validateHabitDraft({ ...draft, scheduledDays: [1, 1] })).toMatchObject({
       valid: false,
       errors: { scheduledDays: 'Choose at least one valid day.' },
+    });
+  });
+
+  it('accepts reminders only when their local time is valid', () => {
+    expect(validateHabitDraft({ ...draft, reminderTime: { hour: 23, minute: 59 } }).valid).toBe(true);
+    expect(validateHabitDraft({ ...draft, reminderTime: { hour: 24, minute: 0 } })).toMatchObject({
+      valid: false,
+      errors: { reminderTime: 'Choose a valid reminder time.' },
     });
   });
 
@@ -156,6 +167,49 @@ describe('habit validation and schedule rules', () => {
 });
 
 describe('completion and streak rules', () => {
+  it('skips days with no scheduled habits without extending or breaking the all-habits streak', () => {
+    const weekdayHabit: Habit = {
+      ...habit(1, 'anytime'),
+      schedulePeriods: [schedule([1, 2, 3, 4, 5])[0]!],
+    };
+    const completedDates = [
+      '2025-12-01',
+      '2025-12-02',
+      '2025-12-03',
+      '2025-12-04',
+      '2025-12-05',
+      '2025-12-08',
+      '2025-12-09',
+      '2025-12-10',
+      '2025-12-11',
+      '2025-12-12',
+    ].map(date);
+
+    expect(
+      calculateAllHabitsStreaks(
+        [weekdayHabit],
+        new Map([[weekdayHabit.id, completedDates]]),
+        date('2025-12-14'),
+      ),
+    ).toEqual({ current: 10, best: 10 });
+  });
+
+  it('breaks the current streak on a missed past day, but not while today is still open', () => {
+    const firstHabit = habit(1, 'anytime');
+    const secondHabit = habit(2, 'anytime');
+
+    expect(
+      calculateAllHabitsStreaks(
+        [firstHabit, secondHabit],
+        new Map([
+          [firstHabit.id, ['2025-12-01', '2025-12-02', '2025-12-04'].map(date)],
+          [secondHabit.id, ['2025-12-01', '2025-12-02', '2025-12-03', '2025-12-04', '2025-12-05'].map(date)],
+        ]),
+        date('2025-12-05'),
+      ),
+    ).toEqual({ current: 1, best: 2 });
+  });
+
   it('prevents future and unscheduled completions and toggles valid dates idempotently', () => {
     const today = date('2025-12-08'); // Monday
     const initial = [date('2025-12-05')];

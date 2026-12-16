@@ -10,7 +10,6 @@ appId: com.dailyhabits.mobile
     id: language-option-fr
 - assertVisible: Réglages
 - assertVisible: Langue de l’application
-- assertVisible: Rappel quotidien
 - assertVisible:
     id: language-option-fr
     selected: true
@@ -19,7 +18,6 @@ appId: com.dailyhabits.mobile
 - tapOn:
     id: tab-settings
 - assertVisible: Réglages
-- assertVisible: Rappel quotidien
 - assertVisible:
     id: language-option-fr
     selected: true

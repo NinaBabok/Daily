@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react-native';
+import { render, waitFor, within } from '@testing-library/react-native';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import type { DateOnly, Habit, HabitCompletion } from '../domain/types';
@@ -27,6 +27,7 @@ const habit: Habit = {
   emoji: '📖',
   colorHex: '#6C63FF',
   timeOfDay: 'evening',
+  reminderTime: null,
   schedulePeriods: [{ effectiveFrom: '2026-12-01' as DateOnly, scheduledDays: [0, 1, 2, 3, 4, 5, 6] }],
   startsOn: '2026-12-01' as DateOnly,
   inactiveFrom: null,
@@ -52,11 +53,45 @@ describe('InsightsScreen', () => {
     jest
       .spyOn(SQLiteHabitRepository, 'create')
       .mockResolvedValue(repository as unknown as SQLiteHabitRepository);
-    const { getByTestId, getByText } = await render(<InsightsScreen />);
+    const { getByTestId } = await render(<InsightsScreen />);
 
     const leaveFocus = mockFocusEffect?.();
     await waitFor(() => expect(getByTestId('current-streak-1')).toBeTruthy());
-    expect(getByText('0 days')).toBeTruthy();
+    expect(within(getByTestId('current-streak-1')).getByText('0 days')).toBeTruthy();
+    expect(getByTestId('best-all-habits-streak-value').props.children).toBe('0 days');
+    expect(getByTestId('best-single-habit-streak-name').props.children).toBe('Read');
+    leaveFocus?.();
+  });
+
+  it('shows the best all-habits streak and names the habit with the best individual streak', async () => {
+    const secondHabit: Habit = { ...habit, id: 2, title: 'Stretch' };
+    const completions: Readonly<Record<number, readonly HabitCompletion[]>> = {
+      [habit.id]: ['2026-12-07', '2026-12-08', '2026-12-09'].map((date) => ({
+        habitId: habit.id,
+        date: date as DateOnly,
+        completedAt: 1,
+      })),
+      [secondHabit.id]: ['2026-12-08', '2026-12-09'].map((date) => ({
+        habitId: secondHabit.id,
+        date: date as DateOnly,
+        completedAt: 1,
+      })),
+    };
+    const repository = {
+      listAll: jest.fn<() => Promise<readonly Habit[]>>().mockResolvedValue([habit, secondHabit]),
+      listCompletions: jest
+        .fn<(habitId: number) => Promise<readonly HabitCompletion[]>>()
+        .mockImplementation(async (habitId) => completions[habitId] ?? []),
+    };
+    jest
+      .spyOn(SQLiteHabitRepository, 'create')
+      .mockResolvedValue(repository as unknown as SQLiteHabitRepository);
+    const { getByTestId } = await render(<InsightsScreen />);
+
+    const leaveFocus = mockFocusEffect?.();
+    await waitFor(() => expect(getByTestId('best-all-habits-streak-value').props.children).toBe('2 days'));
+    expect(getByTestId('best-single-habit-streak-value').props.children).toBe('3 days');
+    expect(getByTestId('best-single-habit-streak-name').props.children).toBe('Read');
     leaveFocus?.();
   });
 
@@ -87,6 +122,41 @@ describe('InsightsScreen', () => {
     await waitFor(() => expect(repository.listAll).toHaveBeenCalledTimes(2));
     expect(getByTestId('current-streak-1')).toBeTruthy();
     expect(repository.listCompletions).toHaveBeenCalledWith(habit.id);
+    leaveNextFocus?.();
+  });
+
+  it('updates the all-habits record after the last scheduled habit is completed', async () => {
+    const secondHabit = { ...habit, id: 2, title: 'Stretch' };
+    const today = '2026-12-09' as DateOnly;
+    let finishedSecondHabit = false;
+    const repository = {
+      listAll: async () => [habit, secondHabit],
+      listCompletions: async (habitId: number) => {
+        const dates = ['2026-12-06', '2026-12-07', '2026-12-08'] as DateOnly[];
+        if (habitId === habit.id || finishedSecondHabit) {
+          dates.push(today);
+        }
+        return dates.map((date) => ({ habitId, date, completedAt: 1 }));
+      },
+    };
+    jest
+      .spyOn(SQLiteHabitRepository, 'create')
+      .mockResolvedValue(repository as unknown as SQLiteHabitRepository);
+    const { getByTestId } = await render(<InsightsScreen />);
+
+    const leaveInitialFocus = mockFocusEffect?.();
+    await waitFor(() => {
+      expect(getByTestId('best-all-habits-streak-value').props.children).toBe('3 days');
+      expect(getByTestId('current-all-habits-streak').props.children).toBe('Current: 3 days');
+    });
+    leaveInitialFocus?.();
+
+    finishedSecondHabit = true;
+    const leaveNextFocus = mockFocusEffect?.();
+    await waitFor(() => {
+      expect(getByTestId('best-all-habits-streak-value').props.children).toBe('4 days');
+      expect(getByTestId('current-all-habits-streak').props.children).toBe('Current: 4 days');
+    });
     leaveNextFocus?.();
   });
 });

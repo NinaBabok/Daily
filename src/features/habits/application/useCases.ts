@@ -49,13 +49,6 @@ export async function toggleHabitCompletion(
   return true;
 }
 
-export function deleteHabit(
-  repository: HabitRepository,
-  habitId: number,
-  inactiveFrom: DateOnly,
-): Promise<void> {
-  if (!parseDateOnly(inactiveFrom)) {
-    throw new Error('Habit end date is invalid.');
-  }
-  return repository.delete(habitId, inactiveFrom);
+export function deleteHabit(repository: HabitRepository, habitId: number): Promise<void> {
+  return repository.delete(habitId);
 }

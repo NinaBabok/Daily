@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import type { ColorValue } from 'react-native';
 
-export type UiIconName = 'calendar' | 'chart' | 'sliders' | 'edit' | 'delete';
+export type UiIconName = 'calendar' | 'chart' | 'sliders' | 'edit' | 'delete' | 'chevronLeft';
 
 interface UiIconProps {
   readonly name: UiIconName;
@@ -60,6 +60,12 @@ export function UiIcon({ name, color, size, backgroundColor = 'transparent' }: U
               <View style={[styles.deleteLine, { backgroundColor: color }]} />
               <View style={[styles.deleteLine, { backgroundColor: color }]} />
             </View>
+          </View>
+        )}
+        {name === 'chevronLeft' && (
+          <View style={styles.chevronLeft}>
+            <View style={[styles.chevronSegment, styles.chevronUpper, { backgroundColor: color }]} />
+            <View style={[styles.chevronSegment, styles.chevronLower, { backgroundColor: color }]} />
           </View>
         )}
       </View>
@@ -139,4 +145,8 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   deleteLine: { width: 1, height: 6, borderRadius: 1 },
+  chevronLeft: { position: 'absolute', top: 0, left: 0, width: 24, height: 24 },
+  chevronSegment: { position: 'absolute', left: 6, width: 11, height: 2, borderRadius: 2 },
+  chevronUpper: { top: 7, transform: [{ rotate: '-45deg' }] },
+  chevronLower: { top: 15, transform: [{ rotate: '45deg' }] },
 });

@@ -4,28 +4,40 @@ import {
   ActivityIndicator,
   FlatList,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCSSVariable, withUniwind } from 'uniwind';
 import { useTranslation } from 'react-i18next';
 
-import { filterHabits, getScheduledDaysOn, isHabitCompletedOn, isScheduledOn } from '../domain/rules';
+import {
+  filterHabits,
+  getScheduledDaysOn,
+  isHabitCompletedOn,
+  isScheduledOn,
+  validateHabitDraft,
+} from '../domain/rules';
 import { compareDateOnly } from '../domain/date';
 import type { DateOnly, Habit, HabitDraft, HabitFilter } from '../domain/types';
 import { deleteHabit, saveHabit, toggleHabitCompletion } from '../application/useCases';
 import { SQLiteHabitRepository } from '../data/SQLiteHabitRepository';
+import { reconcileHabitReminders } from '@/src/features/reminders/application/reconcileHabitReminders';
+import { androidReminderScheduler } from '@/src/features/reminders/data/AndroidReminderScheduler';
+import { formatReminderTime } from '@/src/features/reminders/domain/reminderPreferences';
 import { useToday } from '@/src/shared/hooks/useToday';
+import { detectAppLanguage } from '@/src/shared/i18n/languages';
 import { currentTimestamp } from '@/src/shared/time/systemClock';
 import { HabitEditorDialog } from './HabitEditorDialog';
 import { DateSelectorStrip, formatDateOnly } from './DateSelectorStrip';
 import { formatScheduledDays } from './formatScheduledDays';
+import { localizeHabitError } from './localizeHabitError';
 
 const initialDraft: HabitDraft = {
   title: '',
@@ -34,6 +46,7 @@ const initialDraft: HabitDraft = {
   colorHex: '#6C63FF',
   timeOfDay: 'anytime',
   scheduledDays: [0, 1, 2, 3, 4, 5, 6],
+  reminderTime: null,
 };
 
 const actionMenuWidth = 176;
@@ -50,7 +63,9 @@ const filters: readonly { label: string; value: HabitFilter }[] = [
 
 export default function HabitListScreen() {
   const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const language = detectAppLanguage(i18n.resolvedLanguage ?? i18n.language);
+  const { todayReminder } = useLocalSearchParams<{ todayReminder?: string }>();
+  const isFocused = useIsFocused();
   const database = useSQLiteContext();
   const today = useToday();
   const windowSize = useWindowDimensions();
@@ -67,64 +82,80 @@ export default function HabitListScreen() {
   const [screenError, setScreenError] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [retryAttempt, setRetryAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [selectedDateOverride, setSelectedDateOverride] = useState<DateOnly | null>(null);
+  const [lastTodayReminder, setLastTodayReminder] = useState(todayReminder);
+  if (lastTodayReminder !== todayReminder) {
+    setLastTodayReminder(todayReminder);
+    if (todayReminder !== undefined) {
+      setSelectedDateOverride(null);
+      setFilter('all');
+    }
+  }
   const [openMenu, setOpenMenu] = useState<{
     habit: Habit;
     left: number;
     top: number;
   } | null>(null);
 
-  const localizeHabitError = (message: string) => {
-    if (message === 'Enter a habit name.') {
-      return t('editor.errorName');
+  const refresh = useCallback(
+    async (activeRepository: SQLiteHabitRepository, isActive: () => boolean = () => true) => {
+      const activeHabits = await activeRepository.listAll();
+      const records = await Promise.all(
+        activeHabits.map((habit) => activeRepository.listCompletions(habit.id)),
+      );
+      if (isActive()) {
+        setHabits(activeHabits);
+        setCompletions(records.flat());
+        setScreenError('');
+      }
+    },
+    [setCompletions, setHabits, setScreenError],
+  );
+
+  const syncHabitReminders = async (activeRepository: SQLiteHabitRepository) => {
+    if (Platform.OS !== 'android') {
+      return;
     }
-    if (message === 'Choose a valid color.') {
-      return t('editor.errorColor');
+    try {
+      await reconcileHabitReminders(activeRepository, androidReminderScheduler, language, new Date());
+    } catch {
+      setScreenError(t('today.reminderSyncError'));
     }
-    if (message === 'Choose a valid time of day.') {
-      return t('editor.errorTimeOfDay');
-    }
-    if (message === 'Choose at least one valid day.') {
-      return t('editor.errorSchedule');
-    }
-    const lengthMatch = /^Use (\d+) characters or fewer\.$/.exec(message);
-    if (lengthMatch?.[1]) {
-      return t('editor.errorLength', {
-        count: new Intl.NumberFormat(language).format(Number(lengthMatch[1])),
-      });
-    }
-    return t('today.saveValidation');
   };
 
-  const refresh = useCallback(async (activeRepository: SQLiteHabitRepository) => {
-    const activeHabits = await activeRepository.listAll();
-    const records = await Promise.all(
-      activeHabits.map((habit) => activeRepository.listCompletions(habit.id)),
-    );
-    setHabits(activeHabits);
-    setCompletions(records.flat());
-    setScreenError('');
-  }, []);
-
-  const loadHabits = useCallback(async () => {
-    try {
-      const activeRepository = await SQLiteHabitRepository.create(database);
-      await refresh(activeRepository);
-      setRepository(activeRepository);
-      setLoadFailed(false);
-    } catch {
-      setLoadFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [database, refresh]);
-
   useEffect(() => {
-    void Promise.resolve().then(loadHabits);
-  }, [loadHabits]);
+    if (!isFocused) {
+      return;
+    }
+
+    let active = true;
+    const loadHabits = async () => {
+      try {
+        const activeRepository = await SQLiteHabitRepository.create(database);
+        await refresh(activeRepository, () => active);
+        if (active) {
+          setRepository(activeRepository);
+          setLoadFailed(false);
+        }
+      } catch {
+        if (active) {
+          setLoadFailed(true);
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+    void loadHabits();
+    return () => {
+      active = false;
+    };
+  }, [database, isFocused, refresh, retryAttempt]);
 
   const startCreatingHabit = () => {
     setDraft(initialDraft);
@@ -135,19 +166,12 @@ export default function HabitListScreen() {
   };
 
   const selectedDate = selectedDateOverride ?? today;
-  const visibleHabits = filterHabits(
-    habits.filter(
-      (habit) =>
-        compareDateOnly(habit.startsOn, selectedDate) <= 0 &&
-        (!habit.inactiveFrom || compareDateOnly(selectedDate, habit.inactiveFrom) < 0),
-    ),
-    filter,
+  const scheduledHabits = habits.filter((habit) =>
+    isScheduledOn(habit.schedulePeriods, selectedDate, habit.startsOn, habit.inactiveFrom),
   );
-  const hasHabitsOnSelectedDate = habits.some(
-    (habit) =>
-      compareDateOnly(habit.startsOn, selectedDate) <= 0 &&
-      (!habit.inactiveFrom || compareDateOnly(selectedDate, habit.inactiveFrom) < 0),
-  );
+  const visibleHabits = filterHabits(scheduledHabits, filter);
+
+  const hasHabitsOnSelectedDate = scheduledHabits.length > 0;
   const isEmptyFilter = filter !== 'all' && hasHabitsOnSelectedDate;
   const canCompleteSelectedDate = compareDateOnly(selectedDate, today) <= 0;
   const selectedDateLabel =
@@ -170,18 +194,47 @@ export default function HabitListScreen() {
     if (!repository) {
       return;
     }
+    const validation = validateHabitDraft(draft);
+    if (!validation.valid) {
+      const firstError = Object.entries(validation.errors)[0] as [keyof HabitDraft, string] | undefined;
+      setFormErrorField(firstError?.[0] ?? null);
+      setFormError(localizeHabitError(firstError?.[1] ?? t('today.saveValidation'), t, language));
+      return;
+    }
     setSaving(true);
     setFormError('');
     setFormErrorField(null);
+    let reminderPermissionGranted = true;
+    let draftToSave = draft;
     try {
-      const result = await saveHabit(repository, draft, currentTimestamp(), selectedDate, editingHabit?.id);
+      if (draft.reminderTime !== null && Platform.OS === 'android') {
+        try {
+          reminderPermissionGranted = await androidReminderScheduler.requestPermission(language);
+        } catch {
+          reminderPermissionGranted = false;
+        }
+        if (!reminderPermissionGranted) {
+          draftToSave = { ...draft, reminderTime: null };
+        }
+      }
+      const result = await saveHabit(
+        repository,
+        draftToSave,
+        currentTimestamp(),
+        selectedDate,
+        editingHabit?.id,
+      );
       if (!result.ok) {
         const firstError = Object.entries(result.errors)[0] as [keyof HabitDraft, string] | undefined;
         setFormErrorField(firstError?.[0] ?? null);
-        setFormError(localizeHabitError(firstError?.[1] ?? t('today.saveValidation')));
+        setFormError(localizeHabitError(firstError?.[1] ?? t('today.saveValidation'), t, language));
         return;
       }
       await refresh(repository);
+      await syncHabitReminders(repository);
+      if (!reminderPermissionGranted) {
+        Alert.alert(t('editor.reminderPermissionTitle'), t('editor.reminderPermissionDenied'));
+      }
       setDraft(initialDraft);
       setFormErrorField(null);
       setIsAdding(false);
@@ -202,6 +255,7 @@ export default function HabitListScreen() {
       colorHex: habit.colorHex,
       timeOfDay: habit.timeOfDay,
       scheduledDays: getScheduledDaysOn(habit.schedulePeriods, selectedDate),
+      reminderTime: habit.reminderTime,
     });
     setEditingHabit(habit);
     setFormError('');
@@ -238,6 +292,7 @@ export default function HabitListScreen() {
           colorHex: editingHabit.colorHex,
           timeOfDay: editingHabit.timeOfDay,
           scheduledDays: getScheduledDaysOn(editingHabit.schedulePeriods, selectedDate),
+          reminderTime: editingHabit.reminderTime,
         }
       : initialDraft;
     const hasChanges = Object.keys(baseline).some(
@@ -266,7 +321,6 @@ export default function HabitListScreen() {
       t('today.deleteTitle'),
       t('today.deleteMessage', {
         title: habit.title,
-        date: formatDateOnly(selectedDate, { month: 'long', day: 'numeric', year: 'numeric' }, language),
       }),
       [
         { text: t('today.cancel'), style: 'cancel' },
@@ -277,8 +331,11 @@ export default function HabitListScreen() {
             if (!repository) {
               return;
             }
-            void deleteHabit(repository, habit.id, selectedDate)
-              .then(() => refresh(repository))
+            void deleteHabit(repository, habit.id)
+              .then(async () => {
+                await refresh(repository);
+                await syncHabitReminders(repository);
+              })
               .catch(() => setScreenError(t('today.deleteError')));
           },
         },
@@ -294,6 +351,7 @@ export default function HabitListScreen() {
       const changed = await toggleHabitCompletion(repository, habit, selectedDate, today, currentTimestamp());
       if (changed) {
         await refresh(repository);
+        await syncHabitReminders(repository);
       }
     } catch {
       setScreenError(t('today.progressError'));
@@ -328,6 +386,7 @@ export default function HabitListScreen() {
         </View>
 
         <DateSelectorStrip
+          key={todayReminder}
           selectedDate={selectedDate}
           onSelectDate={setSelectedDateOverride}
           getDayStatus={getCalendarDayStatus}
@@ -354,7 +413,7 @@ export default function HabitListScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          className="mb-[18px] h-10 flex-grow-0"
+          className="mb-[18px] h-12 flex-grow-0"
           contentContainerClassName="items-center gap-2"
         >
           {filters.map((item) => (
@@ -363,7 +422,7 @@ export default function HabitListScreen() {
               accessibilityRole="button"
               accessibilityState={{ selected: filter === item.value }}
               onPress={() => setFilter(item.value)}
-              className={`h-9 items-center justify-center rounded-full border px-4 ${filter === item.value ? 'border-daily-accent-soft bg-daily-accent-soft' : 'border-transparent bg-daily-surface-muted'}`}
+              className={`h-12 items-center justify-center rounded-full border px-4 ${filter === item.value ? 'border-daily-accent-soft bg-daily-accent-soft' : 'border-transparent bg-daily-surface-muted'}`}
             >
               <Text
                 className={`text-xs font-semibold ${filter === item.value ? 'text-daily-accent-dark' : 'text-daily-muted'}`}
@@ -391,7 +450,7 @@ export default function HabitListScreen() {
                 setLoading(true);
                 setLoadFailed(false);
                 setScreenError('');
-                void loadHabits();
+                setRetryAttempt((attempt) => attempt + 1);
               }}
               className="mt-5 min-h-11 items-center justify-center rounded-full bg-daily-accent px-5"
             >
@@ -465,6 +524,14 @@ export default function HabitListScreen() {
                       })}
                       {' · '}
                       {t(`editor.${item.timeOfDay}`)}
+                      {item.reminderTime !== null && (
+                        <>
+                          {' · '}
+                          <Text testID={`habit-reminder-time-${item.id}`}>
+                            {formatReminderTime(item.reminderTime)}
+                          </Text>
+                        </>
+                      )}
                     </Text>
                   </Pressable>
                   <Pressable
@@ -476,7 +543,7 @@ export default function HabitListScreen() {
                     accessibilityState={{ checked: completed, disabled: !canCompleteSelectedDate }}
                     disabled={!canCompleteSelectedDate}
                     onPress={() => void toggle(item)}
-                    className={`h-11 w-11 items-center justify-center rounded-xl ${canCompleteSelectedDate ? '' : 'opacity-40'}`}
+                    className={`h-12 w-12 items-center justify-center rounded-xl ${canCompleteSelectedDate ? '' : 'opacity-40'}`}
                   >
                     <View
                       className={`h-[27px] w-[27px] items-center justify-center rounded-[9px] border-[1.5px] ${completed ? 'border-daily-accent bg-daily-accent' : 'border-daily-check-border'}`}
@@ -504,7 +571,7 @@ export default function HabitListScreen() {
                         top: Math.max(12, Math.min(pageY - 18, windowSize.height - actionMenuHeight - 12)),
                       });
                     }}
-                    className="h-11 w-9 items-center justify-center rounded-xl"
+                    className="h-12 w-12 items-center justify-center rounded-xl"
                   >
                     <Text className="text-[25px] leading-7 text-daily-muted">⋮</Text>
                   </Pressable>

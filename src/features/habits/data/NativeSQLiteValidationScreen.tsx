@@ -16,6 +16,7 @@ const createDraft = (title: string): HabitDraft => ({
   colorHex: '#10B981',
   timeOfDay: 'anytime',
   scheduledDays: [0, 1, 2, 3, 4, 5, 6],
+  reminderTime: null,
 });
 
 export default function NativeSQLiteValidationScreen() {
@@ -169,19 +170,23 @@ export default function NativeSQLiteValidationScreen() {
           }
         });
 
-        await runCheck('Ending habit preserves earlier completion history', async () => {
+        await runCheck('Deleting a habit removes its entire history', async () => {
           const currentHabit = state.habit;
           if (!currentHabit) {
             throw new Error('Create step did not produce a habit.');
           }
-          await repository.delete(currentHabit.id, startsOn);
+          await repository.delete(currentHabit.id);
           const remaining = await database.getFirstAsync<{ count: number }>(
             'SELECT COUNT(*) AS count FROM habit_completions WHERE habit_id = ?',
             currentHabit.id,
           );
-          const ended = (await repository.listAll()).find((habit) => habit.id === currentHabit.id);
-          if (remaining?.count !== 1 || ended?.inactiveFrom !== startsOn) {
-            throw new Error('Ending the habit did not preserve its earlier history.');
+          const scheduleCount = await database.getFirstAsync<{ count: number }>(
+            'SELECT COUNT(*) AS count FROM habit_schedules WHERE habit_id = ?',
+            currentHabit.id,
+          );
+          const deleted = (await repository.listAll()).some((habit) => habit.id === currentHabit.id);
+          if (remaining?.count !== 0 || scheduleCount?.count !== 0 || deleted) {
+            throw new Error('Deleting the habit did not remove all of its history.');
           }
         });
       } finally {

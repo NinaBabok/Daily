@@ -4,6 +4,9 @@ appId: com.dailyhabits.mobile
     clearState: true
 - tapOn:
     id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: language-option-en
 - tapOn:
     id: language-option-en
 - tapOn:
@@ -22,6 +25,9 @@ appId: com.dailyhabits.mobile
     commands:
       - tapOn:
           point: '92%, 92%'
+- scrollUntilVisible:
+    element:
+      id: save-habit-button
 - tapOn:
     id: save-habit-button
 - assertVisible:
@@ -31,5 +37,31 @@ appId: com.dailyhabits.mobile
 - assertVisible: 'Details route habit'
 - assertVisible: 'Completion history'
 - tapOn:
+    id: habit-details-edit
+- scrollUntilVisible:
+    element:
+      id: habit-reminder-switch
+- tapOn:
+    id: habit-reminder-switch
+- scrollUntilVisible:
+    element:
+      text: 'Choose reminder time, currently .*'
+- tapOn: 'Choose reminder time, currently .*'
+- tapOn: '10'
+- tapOn: '01'
+- tapOn: 'OK'
+- scrollUntilVisible:
+    element:
+      id: save-habit-button
+- tapOn:
+    id: save-habit-button
+- runFlow:
+    when:
+      visible: 'Allow'
+    commands:
+      - tapOn: 'Allow'
+- assertVisible: 'Reminder · 10:01'
+- tapOn:
     id: habit-details-back
 - assertVisible: 'Details route habit'
+- assertVisible: '.*10:01'

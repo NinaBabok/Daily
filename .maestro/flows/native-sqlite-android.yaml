@@ -1,4 +1,6 @@
 appId: com.dailyhabits.mobile
+tags:
+  - debug-only
 ---
 - stopApp
 - openLink: daily:///dev/sqlite
@@ -12,4 +14,6 @@ appId: com.dailyhabits.mobile
 - assertVisible: 'PASS: Invalid habit values hit database constraints'
 - assertVisible: 'PASS: Failed transaction rolls back earlier writes'
 - assertVisible: 'PASS: Migration re-entry preserves persisted records'
-- assertVisible: 'PASS: Deleting habit cascades to completions'
+- scrollUntilVisible:
+    element: 'PASS: Deleting a habit removes its entire history'
+    direction: DOWN

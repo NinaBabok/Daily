@@ -6,6 +6,7 @@ import type { DateOnly, HabitDraft } from '../domain/types';
 import { DEFAULT_REMINDER_PREFERENCES } from '../../reminders/domain/reminderPreferences';
 import { SQLiteReminderPreferencesRepository } from '../../reminders/data/SQLiteReminderPreferencesRepository';
 import { SQLiteLanguagePreferenceRepository } from '../../settings/data/SQLiteLanguagePreferenceRepository';
+import { SQLiteThemePreferenceRepository } from '../../settings/data/SQLiteThemePreferenceRepository';
 import { SQLiteHabitRepository } from './SQLiteHabitRepository';
 import { migrateDatabase } from './migrations';
 
@@ -62,6 +63,7 @@ const draft: HabitDraft = {
   colorHex: '#10B981',
   timeOfDay: 'evening',
   scheduledDays: [1, 2, 3, 4, 5],
+  reminderTime: null,
 };
 const startsOn = '2025-01-01' as DateOnly;
 const databases: SQLiteEngineDatabase[] = [];
@@ -82,7 +84,7 @@ afterEach(() => {
 });
 
 describe('SQLiteHabitRepository against a real SQLite engine', () => {
-  it('creates habits with a start-date schedule and retains history after ending them', async () => {
+  it('permanently deletes a habit and cascades its full history', async () => {
     const { database, repository } = await createRepository();
     const created = await repository.create(draft, 100, startsOn);
     expect(created.schedulePeriods).toEqual([
@@ -90,20 +92,23 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
     ]);
 
     await repository.toggleCompletion(created.id, '2025-01-02' as DateOnly, 200);
-    await repository.delete(created.id, '2025-01-03' as DateOnly);
+    await repository.update(created.id, { ...draft, scheduledDays: [0, 6] }, '2025-01-03' as DateOnly);
+    await repository.delete(created.id);
 
-    expect(await repository.listAll()).toEqual([
-      expect.objectContaining({ id: created.id, inactiveFrom: '2025-01-03' }),
-    ]);
-    expect(await repository.listCompletions(created.id)).toEqual([
-      { habitId: created.id, date: '2025-01-02', completedAt: 200 },
-    ]);
+    expect(await repository.listAll()).toEqual([]);
+    expect(await repository.listCompletions(created.id)).toEqual([]);
     expect(
-      await database.getFirstAsync<{ inactive_from: string }>(
-        'SELECT inactive_from FROM habits WHERE id = ?',
+      await database.getFirstAsync<{ count: number }>(
+        'SELECT COUNT(*) AS count FROM habit_schedules WHERE habit_id = ?',
         created.id,
       ),
-    ).toEqual({ inactive_from: '2025-01-03' });
+    ).toEqual({ count: 0 });
+    expect(
+      await database.getFirstAsync<{ count: number }>(
+        'SELECT COUNT(*) AS count FROM habit_completions WHERE habit_id = ?',
+        created.id,
+      ),
+    ).toEqual({ count: 0 });
   });
 
   it('changes frequency from the selected date and replaces only later schedule periods', async () => {
@@ -158,6 +163,31 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
     expect(await repository.listCompletions(habit.id)).toEqual([]);
   });
 
+  it('stores, updates, and validates per-habit reminder times in SQLite', async () => {
+    const { database, repository } = await createRepository();
+    const timedDraft: HabitDraft = { ...draft, reminderTime: { hour: 8, minute: 15 } };
+    const created = await repository.create(timedDraft, 100, startsOn);
+    expect(created.reminderTime).toEqual({ hour: 8, minute: 15 });
+
+    const updated = await repository.update(
+      created.id,
+      { ...timedDraft, reminderTime: { hour: 9, minute: 30 } },
+      startsOn,
+    );
+    expect(updated.reminderTime).toEqual({ hour: 9, minute: 30 });
+
+    await repository.updateReminderTime(created.id, { hour: 10, minute: 45 });
+    expect((await repository.listAll())[0]?.reminderTime).toEqual({ hour: 10, minute: 45 });
+    await repository.updateReminderTime(created.id, null);
+    expect((await repository.listAll())[0]?.reminderTime).toBeNull();
+    await repository.updateReminderTime(created.id, { hour: 10, minute: 45 });
+
+    await expect(
+      database.runAsync('UPDATE habits SET reminder_hour = NULL WHERE id = ?', created.id),
+    ).rejects.toThrow();
+    expect(await repository.listAll()).toEqual([{ ...updated, reminderTime: { hour: 10, minute: 45 } }]);
+  });
+
   it('rolls back a transaction when a later statement violates a constraint', async () => {
     const { database, repository } = await createRepository();
     const habit = await repository.create(draft, 100, startsOn);
@@ -194,7 +224,7 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
       { habitId: created.id, date: '2024-02-29', completedAt: 200 },
     ]);
     expect(await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version')).toEqual({
-      user_version: 7,
+      user_version: 10,
     });
   });
 
@@ -218,6 +248,70 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
     });
     expect(await languages.get()).toBe('hr');
     expect(await repository.listAll()).toEqual([]);
+  });
+
+  it('adds a system-default theme preference to existing version 9 databases', async () => {
+    const database = new SQLiteEngineDatabase();
+    databases.push(database);
+    await database.execAsync(`
+      CREATE TABLE habits (id INTEGER PRIMARY KEY, inactive_from TEXT);
+      CREATE TABLE habit_schedules (habit_id INTEGER, effective_from TEXT, weekday_mask INTEGER);
+      CREATE TABLE habit_completions (habit_id INTEGER, date TEXT, completed_at INTEGER);
+      CREATE TABLE app_settings (id INTEGER PRIMARY KEY, language TEXT);
+      INSERT INTO app_settings (id, language) VALUES (1, 'fr');
+      PRAGMA user_version = 9;
+    `);
+
+    await migrateDatabase(database.asExpoDatabase());
+    const themes = new SQLiteThemePreferenceRepository(database.asExpoDatabase());
+
+    expect(await themes.get()).toBe('system');
+    await themes.save('dark');
+    expect(await themes.get()).toBe('dark');
+    expect(await new SQLiteLanguagePreferenceRepository(database.asExpoDatabase()).get()).toBe('fr');
+    expect(await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version')).toEqual({
+      user_version: 10,
+    });
+  });
+
+  it('purges previously deleted habits and all their history during migration', async () => {
+    const database = new SQLiteEngineDatabase();
+    databases.push(database);
+    await database.execAsync(`
+      CREATE TABLE habits (id INTEGER PRIMARY KEY, inactive_from TEXT);
+      CREATE TABLE habit_schedules (
+        habit_id INTEGER NOT NULL,
+        effective_from TEXT NOT NULL,
+        weekday_mask INTEGER NOT NULL,
+        PRIMARY KEY (habit_id, effective_from)
+      );
+      CREATE TABLE habit_completions (
+        habit_id INTEGER NOT NULL,
+        date TEXT NOT NULL,
+        completed_at INTEGER NOT NULL,
+        PRIMARY KEY (habit_id, date)
+      );
+      CREATE TABLE app_settings (id INTEGER PRIMARY KEY, language TEXT);
+      INSERT INTO habits (id, inactive_from) VALUES (1, NULL), (2, '2026-12-10');
+      INSERT INTO habit_schedules (habit_id, effective_from, weekday_mask)
+      VALUES (1, '2026-12-01', 127), (2, '2026-12-01', 127);
+      INSERT INTO habit_completions (habit_id, date, completed_at)
+      VALUES (1, '2026-12-09', 100), (2, '2026-12-09', 200);
+      PRAGMA user_version = 8;
+    `);
+
+    await migrateDatabase(database.asExpoDatabase());
+
+    expect(await database.getAllAsync<{ id: number }>('SELECT id FROM habits')).toEqual([{ id: 1 }]);
+    expect(await database.getAllAsync<{ habit_id: number }>('SELECT habit_id FROM habit_schedules')).toEqual([
+      { habit_id: 1 },
+    ]);
+    expect(
+      await database.getAllAsync<{ habit_id: number }>('SELECT habit_id FROM habit_completions'),
+    ).toEqual([{ habit_id: 1 }]);
+    expect(await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version')).toEqual({
+      user_version: 10,
+    });
   });
 
   it('migrates the current pre-release schema without losing history or settings', async () => {
@@ -295,7 +389,52 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
     });
     expect(await new SQLiteLanguagePreferenceRepository(database.asExpoDatabase()).get()).toBe('fr');
     expect(await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version')).toEqual({
-      user_version: 7,
+      user_version: 10,
+    });
+  });
+
+  it('adds optional reminder columns to the current schedule-history schema', async () => {
+    const database = new SQLiteEngineDatabase();
+    databases.push(database);
+    await database.execAsync(`
+      CREATE TABLE habits (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        emoji TEXT NOT NULL,
+        color_hex TEXT NOT NULL,
+        time_of_day TEXT NOT NULL,
+        starts_on TEXT NOT NULL,
+        inactive_from TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE habit_schedules (
+        habit_id INTEGER NOT NULL,
+        effective_from TEXT NOT NULL,
+        weekday_mask INTEGER NOT NULL,
+        PRIMARY KEY (habit_id, effective_from)
+      );
+      CREATE TABLE habit_completions (
+        habit_id INTEGER NOT NULL,
+        date TEXT NOT NULL,
+        completed_at INTEGER NOT NULL,
+        PRIMARY KEY (habit_id, date)
+      );
+      CREATE TABLE app_settings (id INTEGER PRIMARY KEY, language TEXT);
+      INSERT INTO habits
+        (id, title, description, emoji, color_hex, time_of_day, starts_on, created_at)
+      VALUES (1, 'Read', '', '📖', '#10B981', 'evening', '2026-12-01', 100);
+      INSERT INTO habit_schedules (habit_id, effective_from, weekday_mask)
+      VALUES (1, '2026-12-01', 62);
+      PRAGMA user_version = 7;
+    `);
+
+    await migrateDatabase(database.asExpoDatabase());
+    const repository = await SQLiteHabitRepository.create(database.asExpoDatabase());
+
+    expect(await repository.listAll()).toEqual([expect.objectContaining({ id: 1, reminderTime: null })]);
+    expect(await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version')).toEqual({
+      user_version: 10,
     });
   });
 
