@@ -14,7 +14,8 @@ import { useTranslation } from 'react-i18next';
 import { useCSSVariable, withUniwind } from 'uniwind';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { HabitDraft, Weekday } from '../domain/types';
+import { HABIT_TIMES_OF_DAY, type HabitDraft, type Weekday } from '../domain/types';
+import { MAX_DAILY_TARGET } from '../domain/rules';
 import { formatReminderTime } from '@/src/features/reminders/domain/reminderPreferences';
 
 interface HabitEditorDialogProps {
@@ -31,7 +32,6 @@ interface HabitEditorDialogProps {
 
 const emojis: readonly string[] = ['✨', '📖', '💧', '🏃', '🧘', '🥗', '✍️', '🌿'];
 const StyledSafeAreaView = withUniwind(SafeAreaView);
-const timeOfDays = ['morning', 'afternoon', 'evening'] as const;
 const weekdays: readonly Weekday[] = [1, 2, 3, 4, 5, 6, 0];
 
 function weekdayDate(weekday: Weekday): Date {
@@ -90,8 +90,24 @@ export function HabitEditorForm({
   const switchTrackOffColor = useCSSVariable('--color-daily-border-strong') ?? '#E8E6EF';
   const formattedReminderTime = draft.reminderTime === null ? null : formatReminderTime(draft.reminderTime);
   const availableEmojis = emojis.includes(draft.emoji) ? emojis : [draft.emoji, ...emojis];
+  const dailyTarget = draft.dailyTarget ?? 1;
   const updateDraft = <K extends keyof HabitDraft>(key: K, value: HabitDraft[K]) => {
     onDraftChange({ ...draft, [key]: value });
+  };
+  const renderTargetStep = (step: -1 | 1) => {
+    const disabled = saving || (step === -1 ? dailyTarget <= 1 : dailyTarget >= MAX_DAILY_TARGET);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t(step === -1 ? 'editor.decreaseDailyTarget' : 'editor.increaseDailyTarget')}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={() => updateDraft('dailyTarget', Math.min(dailyTarget + step, MAX_DAILY_TARGET))}
+        className={`h-12 min-w-12 items-center justify-center rounded-xl bg-daily-accent-soft ${disabled ? 'opacity-50' : ''}`}
+      >
+        <Text className="text-xl font-bold text-daily-accent-dark">{step === -1 ? '−' : '+'}</Text>
+      </Pressable>
+    );
   };
 
   return (
@@ -212,16 +228,23 @@ export function HabitEditorForm({
           {t('editor.timeOfDay')}
         </Text>
         <View className="flex-row flex-wrap items-center gap-2">
-          {timeOfDays.map((timeOfDay) => {
-            const selected = draft.timeOfDay === timeOfDay;
+          {HABIT_TIMES_OF_DAY.map((timeOfDay) => {
+            const selected = draft.timesOfDay.includes(timeOfDay);
             return (
               <Pressable
                 key={timeOfDay}
-                accessibilityRole="button"
+                accessibilityRole="checkbox"
                 accessibilityLabel={t('editor.chooseTime', { time: t(`editor.${timeOfDay}`) })}
-                accessibilityState={{ selected }}
+                accessibilityState={{ checked: selected }}
                 disabled={saving}
-                onPress={() => updateDraft('timeOfDay', selected ? 'anytime' : timeOfDay)}
+                onPress={() =>
+                  updateDraft(
+                    'timesOfDay',
+                    HABIT_TIMES_OF_DAY.filter((time) =>
+                      time === timeOfDay ? !selected : draft.timesOfDay.includes(time),
+                    ),
+                  )
+                }
                 className={`min-h-[42px] flex-1 items-center justify-center rounded-xl border ${selected ? 'border-daily-accent bg-daily-accent-soft' : 'border-daily-border-strong'}`}
               >
                 <Text
@@ -234,7 +257,31 @@ export function HabitEditorForm({
           })}
         </View>
         <Text className="mt-2 text-xs leading-5 text-daily-muted">{t('editor.timeOfDayOptional')}</Text>
-        {errorField === 'timeOfDay' && <FieldError message={error} />}
+        {errorField === 'timesOfDay' && <FieldError message={error} />}
+
+        <Text className="mt-5 text-sm font-semibold text-daily-ink">{t('editor.dailyTarget')}</Text>
+        <Text className="mb-2 mt-1 text-sm text-daily-muted">{t('editor.dailyTargetHint')}</Text>
+        <View className="flex-row items-center gap-2">
+          {renderTargetStep(-1)}
+          <TextInput
+            testID="habit-daily-target"
+            accessibilityLabel={t('editor.dailyTarget')}
+            accessibilityHint={errorField === 'dailyTarget' ? error : undefined}
+            editable={!saving}
+            inputMode="numeric"
+            selectTextOnFocus
+            maxLength={String(MAX_DAILY_TARGET).length}
+            onChangeText={(value) => {
+              if (/^\d*$/.test(value)) {
+                updateDraft('dailyTarget', Number(value));
+              }
+            }}
+            className={`min-h-12 min-w-20 rounded-xl border px-2 text-center text-base text-daily-ink ${errorField === 'dailyTarget' ? 'border-daily-danger' : 'border-daily-border-strong'}`}
+            value={dailyTarget === 0 ? '' : String(dailyTarget)}
+          />
+          {renderTargetStep(1)}
+        </View>
+        {errorField === 'dailyTarget' && <FieldError message={error} />}
 
         {Platform.OS === 'android' && (
           <View className="mt-5 border-t border-daily-divider pt-4">

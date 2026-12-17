@@ -61,7 +61,7 @@ const draft: HabitDraft = {
   description: 'Ten pages',
   emoji: '📖',
   colorHex: '#10B981',
-  timeOfDay: 'evening',
+  timesOfDay: ['evening'],
   scheduledDays: [1, 2, 3, 4, 5],
   reminderTime: null,
 };
@@ -84,6 +84,47 @@ afterEach(() => {
 });
 
 describe('SQLiteHabitRepository against a real SQLite engine', () => {
+  it('preserves older checkmarks after migration and counts only days that reach their date-specific target', async () => {
+    const { database, repository } = await createRepository();
+    const habit = await repository.create(draft, 100, startsOn);
+    await repository.toggleCompletion(habit.id, startsOn, 200);
+    await database.execAsync(`
+      ALTER TABLE habits ADD COLUMN time_of_day TEXT NOT NULL DEFAULT 'evening';
+      ALTER TABLE habits DROP COLUMN time_of_day_mask;
+      DROP TABLE habit_targets;
+      ALTER TABLE habit_completions DROP COLUMN quantity;
+      PRAGMA user_version = 10;
+    `);
+    const upgraded = await SQLiteHabitRepository.create(database.asExpoDatabase());
+    const countedDay = '2025-01-02' as DateOnly;
+    await upgraded.update(habit.id, { ...draft, dailyTarget: 2 }, startsOn, countedDay);
+    await upgraded.adjustProgress(habit.id, countedDay, 1, 201);
+    const reloaded = await SQLiteHabitRepository.create(database.asExpoDatabase());
+    expect(await reloaded.listProgress(habit.id)).toEqual([
+      { habitId: habit.id, date: startsOn, completedAt: 200, quantity: 1, target: 1 },
+      { habitId: habit.id, date: countedDay, completedAt: 201, quantity: 1, target: 2 },
+    ]);
+    expect((await reloaded.listCompletions(habit.id)).map(({ date }) => date)).toEqual([startsOn]);
+
+    await reloaded.adjustProgress(habit.id, countedDay, 1, 202);
+    await reloaded.adjustProgress(habit.id, countedDay, 1, 203);
+    expect((await reloaded.listCompletions(habit.id)).map(({ date }) => date)).toEqual([
+      startsOn,
+      countedDay,
+    ]);
+    expect((await reloaded.listProgress(habit.id)).at(-1)?.quantity).toBe(2);
+
+    await reloaded.update(habit.id, { ...draft, dailyTarget: 8 }, startsOn, '2025-01-03' as DateOnly);
+    expect((await reloaded.listCompletions(habit.id)).map(({ date }) => date)).toEqual([
+      startsOn,
+      countedDay,
+    ]);
+    await reloaded.adjustProgress(habit.id, countedDay, -1, 204);
+    expect((await reloaded.listCompletions(habit.id)).map(({ date }) => date)).toEqual([startsOn]);
+    await reloaded.adjustProgress(habit.id, countedDay, -1, 205);
+    expect((await reloaded.listProgress(habit.id)).map(({ date }) => date)).toEqual([startsOn]);
+  });
+
   it('permanently deletes a habit and cascades its full history', async () => {
     const { database, repository } = await createRepository();
     const created = await repository.create(draft, 100, startsOn);
@@ -212,6 +253,56 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
     expect(await repository.listCompletions(habit.id)).toEqual([]);
   });
 
+  it('migrates a single time of day without losing counted progress and saves multiple selections', async () => {
+    const { database, repository } = await createRepository();
+    const created = await repository.create({ ...draft, dailyTarget: 2 }, 100, startsOn);
+    await repository.adjustProgress(created.id, startsOn, 1, 200);
+    await database.execAsync(`
+      ALTER TABLE habits ADD COLUMN time_of_day TEXT NOT NULL DEFAULT 'evening';
+      ALTER TABLE habits DROP COLUMN time_of_day_mask;
+      PRAGMA user_version = 11;
+    `);
+
+    const upgraded = await SQLiteHabitRepository.create(database.asExpoDatabase());
+    expect(await upgraded.listAll()).toEqual([created]);
+    expect(await upgraded.listProgress(created.id)).toEqual([
+      { habitId: created.id, date: startsOn, completedAt: 200, quantity: 1, target: 2 },
+    ]);
+
+    const timesOfDay = ['morning', 'evening'] as const;
+    await upgraded.update(created.id, { ...draft, timesOfDay }, startsOn);
+    const reopened = await SQLiteHabitRepository.create(database.asExpoDatabase());
+    expect(await reopened.listAll()).toEqual([{ ...created, timesOfDay }]);
+  });
+
+  it('caps new targets at 50 while preserving higher targets and their historical progress', async () => {
+    const { database, repository } = await createRepository();
+    await expect(repository.create({ ...draft, dailyTarget: 51 }, 100, startsOn)).rejects.toThrow(
+      'Choose a valid daily target.',
+    );
+    const habit = await repository.create({ ...draft, dailyTarget: 50 }, 100, startsOn);
+    await database.runAsync('UPDATE habit_targets SET target = 60 WHERE habit_id = ?', habit.id);
+    await database.runAsync(
+      'INSERT INTO habit_completions (habit_id, date, completed_at, quantity) VALUES (?, ?, ?, ?)',
+      habit.id,
+      startsOn,
+      200,
+      60,
+    );
+    const nextDay = '2025-01-02' as DateOnly;
+    await expect(repository.update(habit.id, { ...draft, dailyTarget: 51 }, nextDay)).rejects.toThrow(
+      'Choose a valid daily target.',
+    );
+    const updated = await repository.update(habit.id, { ...draft, dailyTarget: 50 }, nextDay);
+    expect(updated.targetPeriods).toEqual([
+      { effectiveFrom: startsOn, target: 60 },
+      { effectiveFrom: nextDay, target: 50 },
+    ]);
+    expect(await repository.listCompletions(habit.id)).toEqual([
+      { habitId: habit.id, date: startsOn, completedAt: 200 },
+    ]);
+  });
+
   it('re-runs the current migration without dropping existing data', async () => {
     const { database, repository } = await createRepository();
     const created = await repository.create(draft, 100, startsOn);
@@ -224,7 +315,7 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
       { habitId: created.id, date: '2024-02-29', completedAt: 200 },
     ]);
     expect(await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version')).toEqual({
-      user_version: 10,
+      user_version: 12,
     });
   });
 
@@ -254,7 +345,7 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
     const database = new SQLiteEngineDatabase();
     databases.push(database);
     await database.execAsync(`
-      CREATE TABLE habits (id INTEGER PRIMARY KEY, inactive_from TEXT);
+      CREATE TABLE habits (id INTEGER PRIMARY KEY, inactive_from TEXT, time_of_day TEXT DEFAULT 'anytime');
       CREATE TABLE habit_schedules (habit_id INTEGER, effective_from TEXT, weekday_mask INTEGER);
       CREATE TABLE habit_completions (habit_id INTEGER, date TEXT, completed_at INTEGER);
       CREATE TABLE app_settings (id INTEGER PRIMARY KEY, language TEXT);
@@ -270,7 +361,7 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
     expect(await themes.get()).toBe('dark');
     expect(await new SQLiteLanguagePreferenceRepository(database.asExpoDatabase()).get()).toBe('fr');
     expect(await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version')).toEqual({
-      user_version: 10,
+      user_version: 12,
     });
   });
 
@@ -278,7 +369,7 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
     const database = new SQLiteEngineDatabase();
     databases.push(database);
     await database.execAsync(`
-      CREATE TABLE habits (id INTEGER PRIMARY KEY, inactive_from TEXT);
+      CREATE TABLE habits (id INTEGER PRIMARY KEY, inactive_from TEXT, time_of_day TEXT DEFAULT 'anytime');
       CREATE TABLE habit_schedules (
         habit_id INTEGER NOT NULL,
         effective_from TEXT NOT NULL,
@@ -310,7 +401,7 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
       await database.getAllAsync<{ habit_id: number }>('SELECT habit_id FROM habit_completions'),
     ).toEqual([{ habit_id: 1 }]);
     expect(await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version')).toEqual({
-      user_version: 10,
+      user_version: 12,
     });
   });
 
@@ -389,7 +480,7 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
     });
     expect(await new SQLiteLanguagePreferenceRepository(database.asExpoDatabase()).get()).toBe('fr');
     expect(await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version')).toEqual({
-      user_version: 10,
+      user_version: 12,
     });
   });
 
@@ -434,7 +525,7 @@ describe('SQLiteHabitRepository against a real SQLite engine', () => {
 
     expect(await repository.listAll()).toEqual([expect.objectContaining({ id: 1, reminderTime: null })]);
     expect(await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version')).toEqual({
-      user_version: 10,
+      user_version: 12,
     });
   });
 

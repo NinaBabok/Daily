@@ -1,6 +1,9 @@
 {
   "navigation": { "today": "Hoy", "insights": "Progreso", "settings": "Ajustes" },
   "today": {
+    "countedProgress": "{{quantity}} de {{target}} registrados",
+    "addProgress": "Añadir uno a {{title}}",
+    "removeProgress": "Quitar uno de {{title}}",
     "createHabit": "Crear un hábito",
     "backToToday": "Volver a hoy",
     "loading": "Cargando tus hábitos…",
@@ -35,6 +38,11 @@
     "complete": "Completar {{title}}"
   },
   "editor": {
+    "dailyTarget": "Objetivo diario",
+    "decreaseDailyTarget": "Reducir el objetivo diario",
+    "increaseDailyTarget": "Aumentar el objetivo diario",
+    "dailyTargetHint": "Usa 1 para una casilla o un número mayor para registrar varias veces al día. Los cambios se aplican desde hoy.",
+    "errorDailyTarget": "Introduce un número entero entre 1 y {{max}}.",
     "newTitle": "Nuevo hábito",
     "editTitle": "Editar hábito",
     "close": "Cerrar editor de hábitos",
@@ -51,7 +59,7 @@
     "emoji": "EMOJI",
     "chooseEmoji": "Elegir emoji {{emoji}}",
     "timeOfDay": "MOMENTO DEL DÍA",
-    "timeOfDayOptional": "Opcional. No selecciones ninguna opción para mostrar este hábito en todos los momentos del día.",
+    "timeOfDayOptional": "Elige una o varias opciones. Si no eliges ninguna, este hábito se mostrará en todos los momentos del día.",
     "chooseTime": "Elegir momento: {{time}}",
     "anytime": "En cualquier momento",
     "morning": "Mañana",
@@ -104,9 +112,9 @@
     "unavailable": "Progreso no disponible",
     "loadError": "No se ha podido cargar el historial de hábitos. Vuelve a intentarlo en un momento.",
     "retry": "Volver a intentarlo",
-    "bestAllHabitsStreak": "MEJOR RACHA CON TODOS LOS HÁBITOS COMPLETADOS",
-    "currentAllHabitsStreak": "Actual: {{days}}",
-    "bestSingleHabitStreak": "MEJOR RACHA DE UN HÁBITO",
+    "streakRecords": "Mejores rachas",
+    "allHabitsCompleted": "Todos los hábitos programados completados",
+    "singleHabit": "Un solo hábito",
     "thisWeek": "Últimos 7 días",
     "scheduledProgress": "Hábitos completados en los días previstos",
     "currentStreaks": "Rachas actuales",

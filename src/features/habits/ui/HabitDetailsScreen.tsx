@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCSSVariable, withUniwind } from 'uniwind';
 import { useTranslation } from 'react-i18next';
 
-import { calculateStreaks, getScheduledDaysOn, validateHabitDraft } from '../domain/rules';
+import { calculateStreaks, getDailyTarget, getScheduledDaysOn, validateHabitDraft } from '../domain/rules';
 import { addDays, compareDateOnly } from '../domain/date';
 import type { Habit, HabitCompletion, HabitDraft } from '../domain/types';
 import { saveHabit } from '../application/useCases';
@@ -29,7 +29,7 @@ const emptyDraft: HabitDraft = {
   description: '',
   emoji: '✨',
   colorHex: '#6C63FF',
-  timeOfDay: 'anytime',
+  timesOfDay: [],
   scheduledDays: [0, 1, 2, 3, 4, 5, 6],
   reminderTime: null,
 };
@@ -138,8 +138,9 @@ export default function HabitDetailsScreen() {
       description: habit.description,
       emoji: habit.emoji,
       colorHex: habit.colorHex,
-      timeOfDay: habit.timeOfDay,
+      timesOfDay: habit.timesOfDay,
       scheduledDays: getScheduledDaysOn(habit.schedulePeriods, scheduleDate),
+      dailyTarget: getDailyTarget(habit, scheduleDate),
       reminderTime: habit.reminderTime,
     };
     setDraft(initialEditorDraft);
@@ -317,7 +318,9 @@ export default function HabitDetailsScreen() {
                       },
                     )}
                     {' · '}
-                    {t(`editor.${loadState.habit.timeOfDay}`)}
+                    {loadState.habit.timesOfDay.length === 0
+                      ? t('editor.anytime')
+                      : loadState.habit.timesOfDay.map((time) => t(`editor.${time}`)).join(', ')}
                   </Text>
                   {loadState.habit.reminderTime !== null && (
                     <Text

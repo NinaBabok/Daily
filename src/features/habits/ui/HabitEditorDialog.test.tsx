@@ -25,7 +25,7 @@ const draft: HabitDraft = {
   description: 'Ten pages',
   emoji: '📖',
   colorHex: '#6C63FF',
-  timeOfDay: 'evening',
+  timesOfDay: ['evening'],
   scheduledDays: [1, 2, 3, 4, 5],
   reminderTime: null,
 };
@@ -111,10 +111,10 @@ describe('HabitEditorDialog', () => {
     const { getByLabelText, queryByLabelText, onDraftChange } = await renderEditor();
 
     expect(queryByLabelText('Choose Any time')).toBeNull();
-    expect(getByLabelText('Choose Evening time').props.accessibilityState.selected).toBe(true);
+    expect(getByLabelText('Choose Evening time').props.accessibilityState.checked).toBe(true);
     await fireEvent.press(getByLabelText('Choose Evening time'));
 
-    expect(onDraftChange).toHaveBeenCalledWith({ ...draft, timeOfDay: 'anytime' });
+    expect(onDraftChange).toHaveBeenCalledWith({ ...draft, timesOfDay: [] });
   });
 
   it('keeps the emoji selection compact and preserves previously chosen emojis', async () => {

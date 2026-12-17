@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   ActivityIndicator,
@@ -19,14 +19,15 @@ import { useTranslation } from 'react-i18next';
 
 import {
   filterHabits,
+  getDailyTarget,
   getScheduledDaysOn,
   isHabitCompletedOn,
   isScheduledOn,
   validateHabitDraft,
 } from '../domain/rules';
 import { compareDateOnly } from '../domain/date';
-import type { DateOnly, Habit, HabitDraft, HabitFilter } from '../domain/types';
-import { deleteHabit, saveHabit, toggleHabitCompletion } from '../application/useCases';
+import type { DateOnly, Habit, HabitDraft, HabitFilter, HabitProgress } from '../domain/types';
+import { adjustHabitProgress, deleteHabit, saveHabit, toggleHabitCompletion } from '../application/useCases';
 import { SQLiteHabitRepository } from '../data/SQLiteHabitRepository';
 import { reconcileHabitReminders } from '@/src/features/reminders/application/reconcileHabitReminders';
 import { androidReminderScheduler } from '@/src/features/reminders/data/AndroidReminderScheduler';
@@ -44,7 +45,7 @@ const initialDraft: HabitDraft = {
   description: '',
   emoji: '✨',
   colorHex: '#6C63FF',
-  timeOfDay: 'anytime',
+  timesOfDay: [],
   scheduledDays: [0, 1, 2, 3, 4, 5, 6],
   reminderTime: null,
 };
@@ -72,9 +73,10 @@ export default function HabitListScreen() {
   const accentColor = useCSSVariable('--color-daily-accent');
   const [repository, setRepository] = useState<SQLiteHabitRepository | null>(null);
   const [habits, setHabits] = useState<readonly Habit[]>([]);
-  const [completions, setCompletions] = useState<{ habitId: number; date: DateOnly; completedAt: number }[]>(
-    [],
-  );
+  const [progress, setProgress] = useState<HabitProgress[]>([]);
+  const [loggingProgress, setLoggingProgress] = useState(false);
+  const progressWrite = useRef(false);
+  const completions = progress.filter(({ quantity, target }) => quantity >= target);
   const [filter, setFilter] = useState<HabitFilter>('all');
   const [draft, setDraft] = useState<HabitDraft>(initialDraft);
   const [formError, setFormError] = useState('');
@@ -104,16 +106,14 @@ export default function HabitListScreen() {
   const refresh = useCallback(
     async (activeRepository: SQLiteHabitRepository, isActive: () => boolean = () => true) => {
       const activeHabits = await activeRepository.listAll();
-      const records = await Promise.all(
-        activeHabits.map((habit) => activeRepository.listCompletions(habit.id)),
-      );
+      const records = await Promise.all(activeHabits.map((habit) => activeRepository.listProgress(habit.id)));
       if (isActive()) {
         setHabits(activeHabits);
-        setCompletions(records.flat());
+        setProgress(records.flat());
         setScreenError('');
       }
     },
-    [setCompletions, setHabits, setScreenError],
+    [setProgress, setHabits, setScreenError],
   );
 
   const syncHabitReminders = async (activeRepository: SQLiteHabitRepository) => {
@@ -166,6 +166,9 @@ export default function HabitListScreen() {
   };
 
   const selectedDate = selectedDateOverride ?? today;
+  const numberFormat = new Intl.NumberFormat(language);
+  const getEditTarget = (habit: Habit) =>
+    getDailyTarget(habit, compareDateOnly(habit.startsOn, today) > 0 ? habit.startsOn : today);
   const scheduledHabits = habits.filter((habit) =>
     isScheduledOn(habit.schedulePeriods, selectedDate, habit.startsOn, habit.inactiveFrom),
   );
@@ -223,6 +226,7 @@ export default function HabitListScreen() {
         currentTimestamp(),
         selectedDate,
         editingHabit?.id,
+        editingHabit ? today : undefined,
       );
       if (!result.ok) {
         const firstError = Object.entries(result.errors)[0] as [keyof HabitDraft, string] | undefined;
@@ -253,8 +257,9 @@ export default function HabitListScreen() {
       description: habit.description,
       emoji: habit.emoji,
       colorHex: habit.colorHex,
-      timeOfDay: habit.timeOfDay,
+      timesOfDay: habit.timesOfDay,
       scheduledDays: getScheduledDaysOn(habit.schedulePeriods, selectedDate),
+      dailyTarget: getEditTarget(habit),
       reminderTime: habit.reminderTime,
     });
     setEditingHabit(habit);
@@ -290,8 +295,9 @@ export default function HabitListScreen() {
           description: editingHabit.description,
           emoji: editingHabit.emoji,
           colorHex: editingHabit.colorHex,
-          timeOfDay: editingHabit.timeOfDay,
+          timesOfDay: editingHabit.timesOfDay,
           scheduledDays: getScheduledDaysOn(editingHabit.schedulePeriods, selectedDate),
+          dailyTarget: getEditTarget(editingHabit),
           reminderTime: editingHabit.reminderTime,
         }
       : initialDraft;
@@ -343,18 +349,27 @@ export default function HabitListScreen() {
     );
   };
 
-  const toggle = async (habit: Habit) => {
-    if (!repository) {
+  const logProgress = async (habit: Habit, delta?: -1 | 1) => {
+    if (!repository || progressWrite.current) {
       return;
     }
+    progressWrite.current = true;
+    setLoggingProgress(true);
     try {
-      const changed = await toggleHabitCompletion(repository, habit, selectedDate, today, currentTimestamp());
+      const now = currentTimestamp();
+      const changed =
+        delta === undefined
+          ? await toggleHabitCompletion(repository, habit, selectedDate, today, now)
+          : await adjustHabitProgress(repository, habit, selectedDate, today, delta, now);
       if (changed) {
         await refresh(repository);
-        await syncHabitReminders(repository);
+        void syncHabitReminders(repository);
       }
     } catch {
       setScreenError(t('today.progressError'));
+    } finally {
+      progressWrite.current = false;
+      setLoggingProgress(false);
     }
   };
 
@@ -493,88 +508,138 @@ export default function HabitListScreen() {
             contentContainerClassName="gap-3 pb-[30px]"
             renderItem={({ item }) => {
               const completed = isHabitCompletedOn(completions, item.id, selectedDate);
+              const target = getDailyTarget(item, selectedDate);
+              const quantity =
+                progress.find(({ habitId, date }) => habitId === item.id && date === selectedDate)
+                  ?.quantity ?? 0;
+              const readOnly = !canCompleteSelectedDate || loggingProgress;
               return (
-                <View className="min-h-[82px] flex-row items-center gap-[13px] rounded-[22px] border border-daily-border bg-daily-surface px-[14px] py-[13px]">
-                  <View
-                    className="h-[50px] w-[50px] items-center justify-center rounded-[17px]"
-                    style={{ backgroundColor: `${item.colorHex}18` }}
-                  >
-                    <Text className="text-[25px]">{item.emoji}</Text>
-                  </View>
-                  <Pressable
-                    testID={`habit-details-${item.id}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('today.viewDetails', { title: item.title })}
-                    onPress={() =>
-                      router.push({ pathname: '/habits/[habitId]', params: { habitId: String(item.id) } })
-                    }
-                    className="flex-1"
-                  >
-                    <Text
-                      testID={`habit-title-${item.id}`}
-                      className={`text-base font-bold ${completed ? 'text-daily-completed line-through' : 'text-daily-ink'}`}
-                    >
-                      {item.title}
-                    </Text>
-                    <Text className="mt-[5px] text-xs capitalize text-daily-muted">
-                      {formatScheduledDays(getScheduledDaysOn(item.schedulePeriods, selectedDate), language, {
-                        everyDay: t('editor.everyDay'),
-                        weekdays: t('editor.weekdays'),
-                        weekends: t('editor.weekends'),
-                      })}
-                      {' · '}
-                      {t(`editor.${item.timeOfDay}`)}
-                      {item.reminderTime !== null && (
-                        <>
-                          {' · '}
-                          <Text testID={`habit-reminder-time-${item.id}`}>
-                            {formatReminderTime(item.reminderTime)}
-                          </Text>
-                        </>
-                      )}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`habit-completion-${item.id}`}
-                    accessibilityRole="checkbox"
-                    accessibilityLabel={t(completed ? 'today.markComplete' : 'today.complete', {
-                      title: item.title,
-                    })}
-                    accessibilityState={{ checked: completed, disabled: !canCompleteSelectedDate }}
-                    disabled={!canCompleteSelectedDate}
-                    onPress={() => void toggle(item)}
-                    className={`h-12 w-12 items-center justify-center rounded-xl ${canCompleteSelectedDate ? '' : 'opacity-40'}`}
-                  >
+                <View className="min-h-[82px] justify-center rounded-[22px] border border-daily-border bg-daily-surface px-[14px] py-[13px]">
+                  <View className="flex-row items-center gap-[13px]">
                     <View
-                      className={`h-[27px] w-[27px] items-center justify-center rounded-[9px] border-[1.5px] ${completed ? 'border-daily-accent bg-daily-accent' : 'border-daily-check-border'}`}
+                      className="h-[50px] w-[50px] items-center justify-center rounded-[17px]"
+                      style={{ backgroundColor: `${item.colorHex}18` }}
+                    >
+                      <Text className="text-[25px]">{item.emoji}</Text>
+                    </View>
+                    <Pressable
+                      testID={`habit-details-${item.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('today.viewDetails', { title: item.title })}
+                      onPress={() =>
+                        router.push({ pathname: '/habits/[habitId]', params: { habitId: String(item.id) } })
+                      }
+                      className="flex-1"
                     >
                       <Text
-                        className={`text-base font-extrabold ${completed ? 'text-white' : 'text-transparent'}`}
+                        testID={`habit-title-${item.id}`}
+                        className={`text-base font-bold ${completed ? 'text-daily-completed line-through' : 'text-daily-ink'}`}
                       >
-                        {completed ? '✓' : ''}
+                        {item.title}
                       </Text>
+                      <Text className="mt-[5px] text-xs capitalize text-daily-muted">
+                        {formatScheduledDays(
+                          getScheduledDaysOn(item.schedulePeriods, selectedDate),
+                          language,
+                          {
+                            everyDay: t('editor.everyDay'),
+                            weekdays: t('editor.weekdays'),
+                            weekends: t('editor.weekends'),
+                          },
+                        )}
+                        {' · '}
+                        {item.timesOfDay.length === 0
+                          ? t('editor.anytime')
+                          : item.timesOfDay.map((time) => t(`editor.${time}`)).join(', ')}
+                        {item.reminderTime !== null && (
+                          <>
+                            {' · '}
+                            <Text testID={`habit-reminder-time-${item.id}`}>
+                              {formatReminderTime(item.reminderTime)}
+                            </Text>
+                          </>
+                        )}
+                      </Text>
+                    </Pressable>
+                    {target === 1 && (
+                      <Pressable
+                        testID={`habit-completion-${item.id}`}
+                        accessibilityRole="checkbox"
+                        accessibilityLabel={t(completed ? 'today.markComplete' : 'today.complete', {
+                          title: item.title,
+                        })}
+                        accessibilityState={{ checked: completed, disabled: readOnly }}
+                        disabled={readOnly}
+                        onPress={() => void logProgress(item)}
+                        className={`h-12 w-12 items-center justify-center rounded-xl ${canCompleteSelectedDate ? '' : 'opacity-40'}`}
+                      >
+                        <View
+                          className={`h-[27px] w-[27px] items-center justify-center rounded-[9px] border-[1.5px] ${completed ? 'border-daily-accent bg-daily-accent' : 'border-daily-check-border'}`}
+                        >
+                          <Text
+                            className={`text-base font-extrabold ${completed ? 'text-white' : 'text-transparent'}`}
+                          >
+                            {completed ? '✓' : ''}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    )}
+                    <Pressable
+                      testID={`habit-menu-${item.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('today.moreOptions', { title: item.title })}
+                      accessibilityState={{ expanded: openMenu?.habit.id === item.id }}
+                      onPress={(event) => {
+                        const { pageX, pageY } = event.nativeEvent;
+                        setOpenMenu({
+                          habit: item,
+                          left: Math.max(
+                            12,
+                            Math.min(pageX - actionMenuWidth + 20, windowSize.width - actionMenuWidth - 12),
+                          ),
+                          top: Math.max(12, Math.min(pageY - 18, windowSize.height - actionMenuHeight - 12)),
+                        });
+                      }}
+                      className="h-12 w-12 items-center justify-center rounded-xl"
+                    >
+                      <Text className="text-[25px] leading-7 text-daily-muted">⋮</Text>
+                    </Pressable>
+                  </View>
+                  {target > 1 && (
+                    <View className="mt-2 flex-row items-center justify-end gap-2">
+                      <Text
+                        accessibilityLabel={t('today.countedProgress', {
+                          quantity: numberFormat.format(quantity),
+                          target: numberFormat.format(target),
+                        })}
+                        className="mr-2 flex-1 text-sm font-semibold text-daily-body"
+                      >
+                        {completed ? '✓ ' : ''}
+                        {numberFormat.format(quantity)} / {numberFormat.format(target)}
+                      </Text>
+                      {([-1, 1] as const).map((delta) => {
+                        const disabled = readOnly || (delta === -1 ? quantity === 0 : quantity >= target);
+                        return (
+                          <Pressable
+                            key={delta}
+                            accessibilityRole="button"
+                            accessibilityLabel={t(
+                              delta === -1 ? 'today.removeProgress' : 'today.addProgress',
+                              { title: item.title },
+                            )}
+                            accessibilityState={{ disabled }}
+                            disabled={disabled}
+                            onPress={() => void logProgress(item, delta)}
+                            className={`h-12 min-w-12 items-center justify-center rounded-xl bg-daily-accent-soft ${disabled ? 'opacity-50' : ''}`}
+                          >
+                            <Text className="text-xl font-bold text-daily-accent-dark">
+                              {delta === -1 ? '−' : '+'}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
                     </View>
-                  </Pressable>
-                  <Pressable
-                    testID={`habit-menu-${item.id}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('today.moreOptions', { title: item.title })}
-                    accessibilityState={{ expanded: openMenu?.habit.id === item.id }}
-                    onPress={(event) => {
-                      const { pageX, pageY } = event.nativeEvent;
-                      setOpenMenu({
-                        habit: item,
-                        left: Math.max(
-                          12,
-                          Math.min(pageX - actionMenuWidth + 20, windowSize.width - actionMenuWidth - 12),
-                        ),
-                        top: Math.max(12, Math.min(pageY - 18, windowSize.height - actionMenuHeight - 12)),
-                      });
-                    }}
-                    className="h-12 w-12 items-center justify-center rounded-xl"
-                  >
-                    <Text className="text-[25px] leading-7 text-daily-muted">⋮</Text>
-                  </Pressable>
+                  )}
                 </View>
               );
             }}

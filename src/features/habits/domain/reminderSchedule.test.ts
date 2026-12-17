@@ -18,7 +18,7 @@ const habit = (overrides: Partial<Habit> & Pick<Habit, 'id' | 'startsOn' | 'sche
   description: '',
   emoji: '✨',
   colorHex: '#6C63FF',
-  timeOfDay: 'anytime',
+  timesOfDay: [],
   reminderTime: overrides.reminderTime === undefined ? { hour: 9, minute: 0 } : overrides.reminderTime,
   schedulePeriods: overrides.schedulePeriods,
   startsOn: overrides.startsOn,

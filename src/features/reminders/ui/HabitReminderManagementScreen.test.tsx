@@ -52,7 +52,7 @@ const habit: Habit = {
   description: '',
   emoji: '📖',
   colorHex: '#6C63FF',
-  timeOfDay: 'anytime',
+  timesOfDay: [],
   reminderTime: null,
   schedulePeriods: [{ effectiveFrom: '2020-01-01' as DateOnly, scheduledDays: [1, 2, 3, 4, 5] }],
   startsOn: '2020-01-01' as DateOnly,

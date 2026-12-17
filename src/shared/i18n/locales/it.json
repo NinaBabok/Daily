@@ -1,6 +1,9 @@
 {
   "navigation": { "today": "Oggi", "insights": "Statistiche", "settings": "Impostazioni" },
   "today": {
+    "countedProgress": "{{quantity}} su {{target}} registrati",
+    "addProgress": "Aggiungi uno a {{title}}",
+    "removeProgress": "Rimuovi uno da {{title}}",
     "createHabit": "Crea un’abitudine",
     "backToToday": "Torna a oggi",
     "loading": "Caricamento delle tue abitudini…",
@@ -35,6 +38,11 @@
     "complete": "Completa {{title}}"
   },
   "editor": {
+    "dailyTarget": "Obiettivo giornaliero",
+    "decreaseDailyTarget": "Riduci l’obiettivo giornaliero",
+    "increaseDailyTarget": "Aumenta l’obiettivo giornaliero",
+    "dailyTargetHint": "Usa 1 per una casella o un numero più alto per registrare più volte al giorno. Le modifiche valgono da oggi.",
+    "errorDailyTarget": "Inserisci un numero intero da 1 a {{max}}.",
     "newTitle": "Nuova abitudine",
     "editTitle": "Modifica abitudine",
     "close": "Chiudi modifica abitudine",
@@ -51,7 +59,7 @@
     "emoji": "EMOJI",
     "chooseEmoji": "Scegli l’emoji {{emoji}}",
     "timeOfDay": "MOMENTO DELLA GIORNATA",
-    "timeOfDayOptional": "Facoltativo. Lascia tutte le opzioni deselezionate per mostrare questa abitudine in ogni momento della giornata.",
+    "timeOfDayOptional": "Scegli uno o più momenti. Se non ne scegli nessuno, l’abitudine verrà mostrata in tutti i momenti della giornata.",
     "chooseTime": "Scegli il momento: {{time}}",
     "anytime": "Quando vuoi",
     "morning": "Mattina",
@@ -104,9 +112,9 @@
     "unavailable": "Progressi non disponibili",
     "loadError": "Non è stato possibile caricare lo storico delle abitudini. Riprova tra poco.",
     "retry": "Riprova",
-    "bestAllHabitsStreak": "SERIE MIGLIORE CON TUTTE LE ABITUDINI COMPLETATE",
-    "currentAllHabitsStreak": "In corso: {{days}}",
-    "bestSingleHabitStreak": "SERIE MIGLIORE PER UN’ABITUDINE",
+    "streakRecords": "Serie migliori",
+    "allHabitsCompleted": "Tutte le abitudini previste completate",
+    "singleHabit": "Singola abitudine",
     "thisWeek": "Ultimi 7 giorni",
     "scheduledProgress": "Abitudini completate nei giorni previsti",
     "currentStreaks": "Serie attuali",

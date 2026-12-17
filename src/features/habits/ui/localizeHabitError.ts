@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { MAX_DAILY_TARGET } from '../domain/rules';
 
 export function localizeHabitError(message: string, translate: TFunction, language: string): string {
   if (message === 'Enter a habit name.') {
@@ -12,6 +13,9 @@ export function localizeHabitError(message: string, translate: TFunction, langua
   }
   if (message === 'Choose a valid reminder time.') {
     return translate('editor.errorReminderTime');
+  }
+  if (message === 'Choose a valid daily target.') {
+    return translate('editor.errorDailyTarget', { max: MAX_DAILY_TARGET });
   }
   if (message === 'Choose at least one valid day.') {
     return translate('editor.errorSchedule');

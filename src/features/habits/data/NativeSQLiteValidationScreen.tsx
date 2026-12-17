@@ -14,7 +14,7 @@ const createDraft = (title: string): HabitDraft => ({
   description: 'Native Android database verification',
   emoji: '🧪',
   colorHex: '#10B981',
-  timeOfDay: 'anytime',
+  timesOfDay: [],
   scheduledDays: [0, 1, 2, 3, 4, 5, 6],
   reminderTime: null,
 });

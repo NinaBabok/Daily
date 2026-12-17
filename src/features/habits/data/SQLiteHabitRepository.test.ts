@@ -10,7 +10,7 @@ const draft: HabitDraft = {
   description: 'Ten pages',
   emoji: '📖',
   colorHex: '#10B981',
-  timeOfDay: 'evening',
+  timesOfDay: ['evening'],
   scheduledDays: [1, 2, 3, 4, 5],
   reminderTime: null,
 };
@@ -21,7 +21,7 @@ const habitRow = {
   description: 'Ten pages',
   emoji: '📖',
   color_hex: '#10B981',
-  time_of_day: 'evening' as const,
+  time_of_day_mask: 4,
   reminder_hour: null,
   reminder_minute: null,
   starts_on: '2025-12-01',
@@ -52,13 +52,15 @@ interface FakeDatabase extends FakeTransaction {
   >;
 }
 
-const makeDatabase = (version = 10): FakeDatabase => {
+const makeDatabase = (version = 12): FakeDatabase => {
   const database = {} as FakeDatabase;
   database.getFirstAsync = jest
     .fn<GetFirst>()
     .mockResolvedValueOnce({ user_version: version })
     .mockResolvedValue({ ...habitRow });
-  database.getAllAsync = jest.fn<GetAll>().mockResolvedValue([scheduleRow]);
+  database.getAllAsync = jest
+    .fn<GetAll>()
+    .mockImplementation(async (sql) => (sql.includes('FROM habit_schedules') ? [scheduleRow] : []));
   database.runAsync = jest.fn<Run>().mockResolvedValue({ lastInsertRowId: 4, changes: 1 });
   database.execAsync = jest.fn<Exec>().mockResolvedValue(undefined);
   database.withExclusiveTransactionAsync = jest.fn(async (callback) => callback(database));
@@ -79,7 +81,7 @@ describe('SQLite habit persistence', () => {
     expect(schema).toContain('CREATE TABLE habit_completions');
     expect(schema).toContain('CREATE TABLE reminder_preferences');
     expect(schema).toContain('CREATE TABLE app_settings');
-    expect(schema).toContain('PRAGMA user_version = 10');
+    expect(schema).toContain('PRAGMA user_version = 12');
     expect(schema).not.toContain('frequency TEXT');
     expect(schema).not.toContain('scheduled_days TEXT');
     expect(schema).not.toContain('archived_at');
@@ -97,7 +99,7 @@ describe('SQLite habit persistence', () => {
         description: 'Ten pages',
         emoji: '📖',
         colorHex: '#10B981',
-        timeOfDay: 'evening',
+        timesOfDay: ['evening'],
         reminderTime: null,
         schedulePeriods: [{ effectiveFrom: '2025-12-01', scheduledDays: [1, 2, 3, 4, 5] }],
         startsOn: '2025-12-01',
@@ -111,7 +113,7 @@ describe('SQLite habit persistence', () => {
     const database = makeDatabase();
     database.getFirstAsync
       .mockReset()
-      .mockResolvedValueOnce({ user_version: 10 })
+      .mockResolvedValueOnce({ user_version: 12 })
       .mockResolvedValueOnce(null);
     database.withExclusiveTransactionAsync.mockImplementation(async (callback) => callback(database));
 
@@ -131,9 +133,8 @@ describe('SQLite habit persistence', () => {
     const database = makeDatabase();
     database.getFirstAsync
       .mockReset()
-      .mockResolvedValueOnce({ user_version: 10 })
+      .mockResolvedValueOnce({ user_version: 12 })
       .mockResolvedValueOnce(habitRow);
-    database.getAllAsync.mockResolvedValue([scheduleRow]);
     const repository = await SQLiteHabitRepository.create(asSQLiteDatabase(database));
 
     await repository.create(draft, 123, '2025-12-01' as DateOnly);
@@ -151,11 +152,10 @@ describe('SQLite habit persistence', () => {
     const database = makeDatabase();
     database.getFirstAsync
       .mockReset()
-      .mockResolvedValueOnce({ user_version: 10 })
+      .mockResolvedValueOnce({ user_version: 12 })
       .mockResolvedValueOnce({ starts_on: '2025-12-01' })
       .mockResolvedValueOnce({ weekday_mask: 62 })
       .mockResolvedValueOnce(habitRow);
-    database.getAllAsync.mockResolvedValue([scheduleRow]);
     const repository = await SQLiteHabitRepository.create(asSQLiteDatabase(database));
     const updatedDraft = { ...draft, scheduledDays: [0, 6] as const };
 

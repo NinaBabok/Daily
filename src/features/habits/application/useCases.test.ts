@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import type { HabitRepository } from './HabitRepository';
-import { deleteHabit, saveHabit, toggleHabitCompletion } from './useCases';
+import { adjustHabitProgress, deleteHabit, saveHabit, toggleHabitCompletion } from './useCases';
 import type { DateOnly, Habit, HabitDraft } from '../domain/types';
 
 const draft: HabitDraft = {
@@ -8,7 +8,7 @@ const draft: HabitDraft = {
   description: '  Ten pages  ',
   emoji: '📖',
   colorHex: '#10b981',
-  timeOfDay: 'evening',
+  timesOfDay: ['evening'],
   scheduledDays: [0, 1, 2, 3, 4, 5, 6],
   reminderTime: null,
 };
@@ -19,7 +19,7 @@ const habit: Habit = {
   description: 'Ten pages',
   emoji: '📖',
   colorHex: '#10B981',
-  timeOfDay: 'evening',
+  timesOfDay: ['evening'],
   reminderTime: null,
   schedulePeriods: [{ effectiveFrom: '2025-12-01' as DateOnly, scheduledDays: [0, 1, 2, 3, 4, 5, 6] }],
   startsOn: '2025-12-01' as DateOnly,
@@ -34,7 +34,9 @@ const makeRepository = (): jest.Mocked<HabitRepository> => ({
   updateReminderTime: jest.fn<HabitRepository['updateReminderTime']>(),
   delete: jest.fn<HabitRepository['delete']>(),
   listCompletions: jest.fn<HabitRepository['listCompletions']>(),
+  listProgress: jest.fn<HabitRepository['listProgress']>(),
   toggleCompletion: jest.fn<HabitRepository['toggleCompletion']>(),
+  adjustProgress: jest.fn<HabitRepository['adjustProgress']>(),
 });
 
 describe('habit application use cases', () => {
@@ -124,6 +126,26 @@ describe('habit application use cases', () => {
 
     await expect(toggleHabitCompletion(repository, habit, today, today, 99)).resolves.toBe(true);
     expect(repository.toggleCompletion).toHaveBeenCalledWith(habit.id, today, 99);
+  });
+
+  it('logs counts only for scheduled, non-future days with a counted target', async () => {
+    const repository = makeRepository();
+    const countedHabit = {
+      ...habit,
+      schedulePeriods: [{ effectiveFrom: habit.startsOn, scheduledDays: [1, 2, 3, 4, 5] as const }],
+      targetPeriods: [{ effectiveFrom: '2025-12-05' as DateOnly, target: 8 }],
+    };
+    const today = '2025-12-08' as DateOnly;
+    const friday = '2025-12-05' as DateOnly;
+
+    for (const date of ['2025-12-04', '2025-12-06', '2025-12-09'] as DateOnly[]) {
+      await expect(adjustHabitProgress(repository, countedHabit, date, today, 1, 99)).resolves.toBe(false);
+    }
+    expect(repository.adjustProgress).not.toHaveBeenCalled();
+    await expect(toggleHabitCompletion(repository, countedHabit, friday, today, 99)).resolves.toBe(false);
+    expect(repository.toggleCompletion).not.toHaveBeenCalled();
+    await expect(adjustHabitProgress(repository, countedHabit, friday, today, 1, 99)).resolves.toBe(true);
+    expect(repository.adjustProgress).toHaveBeenCalledWith(habit.id, friday, 1, 99);
   });
 
   it('deletes the requested habit through the repository', async () => {

@@ -1,9 +1,11 @@
 import { addDays, compareDateOnly, dayOfWeek, parseDateOnly } from './date';
+import { HABIT_TIMES_OF_DAY } from './types';
 import type {
   DateOnly,
   Habit,
   HabitCompletion,
   HabitDraft,
+  HabitFilter,
   HabitSchedulePeriod,
   HabitStreak,
   HabitValidationResult,
@@ -13,6 +15,29 @@ import type {
 const HEX_COLOR_PATTERN = /^#[\da-fA-F]{6}$/;
 const MAX_TITLE_LENGTH = 80;
 const MAX_DESCRIPTION_LENGTH = 280;
+export const MAX_DAILY_TARGET = 50;
+
+export function isValidDailyTarget(target: number): boolean {
+  return Number.isInteger(target) && target >= 1 && target <= MAX_DAILY_TARGET;
+}
+
+export function areValidHabitTimes(times: HabitDraft['timesOfDay']): boolean {
+  return (
+    new Set(times).size === times.length &&
+    Array.from(times).every((time) => HABIT_TIMES_OF_DAY.includes(time))
+  );
+}
+
+export function getDailyTarget(habit: Habit, date: DateOnly): number {
+  let target = 1;
+  for (const period of habit.targetPeriods ?? []) {
+    if (compareDateOnly(period.effectiveFrom, date) > 0) {
+      break;
+    }
+    target = period.target;
+  }
+  return target;
+}
 
 export function validateHabitDraft(draft: HabitDraft): HabitValidationResult {
   const errors: HabitValidationResult['errors'] = {};
@@ -31,8 +56,11 @@ export function validateHabitDraft(draft: HabitDraft): HabitValidationResult {
   if (!HEX_COLOR_PATTERN.test(draft.colorHex)) {
     errors.colorHex = 'Choose a valid color.';
   }
-  if (!['anytime', 'morning', 'afternoon', 'evening'].includes(draft.timeOfDay)) {
-    errors.timeOfDay = 'Choose a valid time of day.';
+  if (!isValidDailyTarget(draft.dailyTarget ?? 1)) {
+    errors.dailyTarget = 'Choose a valid daily target.';
+  }
+  if (!areValidHabitTimes(draft.timesOfDay)) {
+    errors.timesOfDay = 'Choose a valid time of day.';
   }
   if (
     draft.reminderTime !== null &&
@@ -145,9 +173,9 @@ export function calculateAllHabitsStreaks(
   return { current: currentStreak, best: bestStreak };
 }
 
-export function filterHabits(habits: readonly Habit[], filter: 'all' | Habit['timeOfDay']): Habit[] {
+export function filterHabits(habits: readonly Habit[], filter: HabitFilter): Habit[] {
   return habits.filter(
-    (habit) => filter === 'all' || habit.timeOfDay === 'anytime' || habit.timeOfDay === filter,
+    (habit) => filter === 'all' || habit.timesOfDay.length === 0 || habit.timesOfDay.includes(filter),
   );
 }
 

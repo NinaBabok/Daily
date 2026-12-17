@@ -37,18 +37,24 @@ Sous Linux, une erreur Metro `ENOSPC` qui mentionne `watch` indique que la limit
 ## Données et fonctionnalités
 
 - Les habitudes et leurs complétions sont stockées localement sur l’appareil avec SQLite.
+- Saisissez un objectif quotidien de 1 à 50 ou ajustez-le avec les boutons − et +. Un objectif supérieur à 1 affiche un compteur sur l’écran du jour. Seuls les jours où l’objectif est atteint comptent dans les séries. Les jours précédents restent modifiables, et un changement d’objectif ne modifie pas l’historique des jours passés.
+- Une habitude peut apparaître dans plusieurs filtres horaires (matin, après-midi, soir) tout en conservant une seule progression par jour. Sans sélection, elle apparaît dans tous les filtres.
 - L’application fonctionne sans compte, service distant ni fichier `.env`.
 - Les rappels sont des notifications locales. Un rappel par habitude affiche « C’est le moment de » suivi du nom de l’habitude et ouvre sa fiche ; le rappel général ouvre Aujourd’hui. La visibilité des noms sur l’écran verrouillé dépend des réglages Android.
 - La liste Aujourd’hui affiche la dernière heure de rappel enregistrée pour chaque habitude au format 24 heures, comme la fiche, l’éditeur et les réglages.
 - Le rappel général est enregistré automatiquement lorsque vous actionnez l’interrupteur ou confirmez une heure.
-- Les statistiques distinguent la série en cours du record pour les jours où toutes les habitudes prévues ont été terminées.
-- Balayer le calendrier fait défiler les dates sans changer la journée ouverte. Touchez une date pour l’ouvrir.
+- Les statistiques affichent les records pour toutes les habitudes prévues et pour une seule habitude, ainsi que les séries en cours de chaque habitude dans une section séparée.
+- Balayer le calendrier fait défiler les dates horizontalement, sans rebond ni changement de la journée ouverte. Touchez une date pour l’ouvrir.
 - Les langues disponibles sont le croate, l’anglais, le français, l’espagnol et l’italien.
 - Désinstaller ou réinitialiser l’application peut supprimer les données locales.
 - Android peut sauvegarder ou transférer ces données selon les réglages système. La politique de confidentialité est consultable dans les réglages de Daily.
 - Android renouvelle en arrière-plan les rappels par habitude. Le système peut différer ce travail si le réseau est indisponible ou si l’activité en arrière-plan est restreinte.
 
 Pour préparer le bundle signé, la déclaration de sécurité des données et les essais sur appareil, consultez la [checklist de publication Android](./docs/android-release.md).
+
+## Notes pour les prochaines versions
+
+- À développer : permettre d’ajouter des notes personnelles à une habitude. Envisager de proposer cette fonctionnalité dans une offre payante ; décision à prendre.
 
 ## Vérifications
 

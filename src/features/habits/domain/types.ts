@@ -1,12 +1,18 @@
 export type DateOnly = string & { readonly __brand: 'DateOnly' };
 
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
-export type HabitTimeOfDay = 'anytime' | 'morning' | 'afternoon' | 'evening';
+export const HABIT_TIMES_OF_DAY = ['morning', 'afternoon', 'evening'] as const;
+export type HabitTimeOfDay = (typeof HABIT_TIMES_OF_DAY)[number];
 export type HabitFilter = 'all' | HabitTimeOfDay;
 
 export interface HabitSchedulePeriod {
   readonly effectiveFrom: DateOnly;
   readonly scheduledDays: readonly Weekday[];
+}
+
+export interface HabitTargetPeriod {
+  readonly effectiveFrom: DateOnly;
+  readonly target: number;
 }
 
 export interface HabitReminderTime {
@@ -20,9 +26,10 @@ export interface Habit {
   readonly description: string;
   readonly emoji: string;
   readonly colorHex: string;
-  readonly timeOfDay: HabitTimeOfDay;
+  readonly timesOfDay: readonly HabitTimeOfDay[];
   readonly reminderTime: HabitReminderTime | null;
   readonly schedulePeriods: readonly HabitSchedulePeriod[];
+  readonly targetPeriods?: readonly HabitTargetPeriod[];
   readonly startsOn: DateOnly;
   readonly inactiveFrom: DateOnly | null;
   readonly createdAt: number;
@@ -34,13 +41,19 @@ export interface HabitCompletion {
   readonly completedAt: number;
 }
 
+export interface HabitProgress extends HabitCompletion {
+  readonly quantity: number;
+  readonly target: number;
+}
+
 export interface HabitDraft {
   readonly title: string;
   readonly description: string;
   readonly emoji: string;
   readonly colorHex: string;
-  readonly timeOfDay: HabitTimeOfDay;
+  readonly timesOfDay: readonly HabitTimeOfDay[];
   readonly scheduledDays: readonly Weekday[];
+  readonly dailyTarget?: number;
   readonly reminderTime: HabitReminderTime | null;
 }
 

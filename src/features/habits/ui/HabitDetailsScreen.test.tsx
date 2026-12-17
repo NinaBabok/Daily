@@ -37,7 +37,7 @@ const habit: Habit = {
   description: 'Read ten pages before bed.',
   emoji: '📖',
   colorHex: '#6C63FF',
-  timeOfDay: 'evening',
+  timesOfDay: ['evening'],
   reminderTime: null,
   schedulePeriods: [{ effectiveFrom: '2026-12-01' as DateOnly, scheduledDays: [0, 1, 2, 3, 4, 5, 6] }],
   startsOn: '2026-12-01' as DateOnly,

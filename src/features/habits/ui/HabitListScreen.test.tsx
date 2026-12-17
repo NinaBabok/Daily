@@ -2,7 +2,8 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { jest, describe, expect, it, afterEach } from '@jest/globals';
 import { Alert, Platform } from 'react-native';
 
-import type { DateOnly, Habit, HabitCompletion, HabitDraft } from '../domain/types';
+import type { DateOnly, Habit, HabitDraft, HabitProgress } from '../domain/types';
+import { getDailyTarget } from '../domain/rules';
 import { SQLiteHabitRepository } from '../data/SQLiteHabitRepository';
 import { androidReminderScheduler } from '@/src/features/reminders/data/AndroidReminderScheduler';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -37,7 +38,7 @@ const readHabit: Habit = {
   description: '',
   emoji: '📖',
   colorHex: '#6C63FF',
-  timeOfDay: 'morning',
+  timesOfDay: ['morning'],
   reminderTime: null,
   schedulePeriods: [{ effectiveFrom: '2025-12-01' as DateOnly, scheduledDays: [0, 1, 2, 3, 4, 5, 6] }],
   startsOn: '2025-12-01' as DateOnly,
@@ -49,24 +50,25 @@ const walkHabit: Habit = {
   id: 2,
   title: 'Walk',
   emoji: '🏃',
-  timeOfDay: 'evening',
+  timesOfDay: ['evening'],
 };
 const anytimeHabit: Habit = {
   ...readHabit,
   id: 3,
   title: 'Stretch',
   emoji: '🧘',
-  timeOfDay: 'anytime',
+  timesOfDay: [],
 };
 
 const createRepository = (initialHabits: readonly Habit[] = []) => {
   const habits = [...initialHabits];
-  const completions: HabitCompletion[] = [];
+  const completions: HabitProgress[] = [];
   const repository = {
     listAll: jest.fn(async () => habits),
     listCompletions: jest.fn(async (habitId: number) =>
-      completions.filter((item) => item.habitId === habitId),
+      completions.filter((item) => item.habitId === habitId && item.quantity >= item.target),
     ),
+    listProgress: jest.fn(async (habitId: number) => completions.filter((item) => item.habitId === habitId)),
     create: jest.fn(async (draft: HabitDraft, _createdAt: number, startsOn: DateOnly) => {
       const created: Habit = {
         ...readHabit,
@@ -79,23 +81,25 @@ const createRepository = (initialHabits: readonly Habit[] = []) => {
       habits.push(created);
       return created;
     }),
-    update: jest.fn(async (id: number, draft: HabitDraft, _effectiveFrom: DateOnly) => {
-      const index = habits.findIndex((habit) => habit.id === id);
-      const { scheduledDays, ...habitDraft } = draft;
-      const updated = {
-        ...(habits[index] ?? readHabit),
-        ...habitDraft,
-        id,
-        schedulePeriods: [
-          ...(habits[index] ?? readHabit).schedulePeriods,
-          { effectiveFrom: _effectiveFrom, scheduledDays },
-        ],
-      };
-      if (index >= 0) {
-        habits[index] = updated;
-      }
-      return updated;
-    }),
+    update: jest.fn(
+      async (id: number, draft: HabitDraft, _effectiveFrom: DateOnly, _targetEffectiveFrom?: DateOnly) => {
+        const index = habits.findIndex((habit) => habit.id === id);
+        const { scheduledDays, ...habitDraft } = draft;
+        const updated = {
+          ...(habits[index] ?? readHabit),
+          ...habitDraft,
+          id,
+          schedulePeriods: [
+            ...(habits[index] ?? readHabit).schedulePeriods,
+            { effectiveFrom: _effectiveFrom, scheduledDays },
+          ],
+        };
+        if (index >= 0) {
+          habits[index] = updated;
+        }
+        return updated;
+      },
+    ),
     delete: jest.fn(async (id: number) => {
       const index = habits.findIndex((habit) => habit.id === id);
       if (index >= 0) {
@@ -112,7 +116,21 @@ const createRepository = (initialHabits: readonly Habit[] = []) => {
       if (index >= 0) {
         completions.splice(index, 1);
       } else {
-        completions.push({ habitId, date, completedAt });
+        completions.push({ habitId, date, completedAt, quantity: 1, target: 1 });
+      }
+    }),
+    adjustProgress: jest.fn(async (habitId: number, date: DateOnly, delta: -1 | 1, completedAt: number) => {
+      const habit = habits.find((item) => item.id === habitId);
+      if (!habit) {
+        throw new Error('Missing test habit.');
+      }
+      const index = completions.findIndex((item) => item.habitId === habitId && item.date === date);
+      const quantity = (completions[index]?.quantity ?? 0) + delta;
+      if (index >= 0) {
+        completions.splice(index, 1);
+      }
+      if (quantity > 0) {
+        completions.push({ habitId, date, completedAt, quantity, target: getDailyTarget(habit, date) });
       }
     }),
   };
@@ -135,6 +153,38 @@ afterEach(() => {
 });
 
 describe('HabitListScreen', () => {
+  it('counts a past day only after reaching its target and lets the user undo an entry', async () => {
+    const water = {
+      ...readHabit,
+      title: 'Drink water',
+      targetPeriods: [{ effectiveFrom: readHabit.startsOn, target: 2 }],
+    };
+    const { getByLabelText, getByRole, getByTestId } = await mountScreen([water]);
+    const marker = () => getByTestId('calendar-marker-2025-12-09');
+    await fireEvent.press(getByLabelText('Previous day'));
+    expect(getByLabelText('0 of 2 logged')).toBeTruthy();
+    const add = () => fireEvent.press(getByRole('button', { name: 'Add one to Drink water' }));
+    await add();
+    expect(getByLabelText('1 of 2 logged')).toBeTruthy();
+    expect(marker().props.children).toBeUndefined();
+
+    await add();
+    expect(getByLabelText('2 of 2 logged')).toBeTruthy();
+    expect(marker().props.children).toBe('✓');
+    expect(getByRole('button', { name: 'Add one to Drink water' }).props.accessibilityState.disabled).toBe(
+      true,
+    );
+    await fireEvent.press(getByRole('button', { name: 'Remove one from Drink water' }));
+    expect(getByLabelText('1 of 2 logged')).toBeTruthy();
+    expect(marker().props.children).toBeUndefined();
+
+    await fireEvent.press(getByLabelText('Next day'));
+    await fireEvent.press(getByLabelText('Next day'));
+    expect(getByRole('button', { name: 'Add one to Drink water' }).props.accessibilityState.disabled).toBe(
+      true,
+    );
+  });
+
   it('shows a loading state while the repository is initializing', async () => {
     jest.spyOn(SQLiteHabitRepository, 'create').mockReturnValue(new Promise(() => {}));
     const { getByText } = await render(<HabitListScreen />);
@@ -200,6 +250,30 @@ describe('HabitListScreen', () => {
     expect(getByLabelText('More options for Read')).toBeTruthy();
   });
 
+  it('creates one habit for Morning and Evening and shares its completion between both filters', async () => {
+    const { getByLabelText, getByRole, getByTestId, findByLabelText, queryByTestId, repository } =
+      await mountScreen();
+
+    await fireEvent.press(getByTestId('add-habit-button'));
+    await fireEvent.changeText(getByLabelText('Habit name'), 'Brush teeth');
+    const morning = () => getByRole('checkbox', { name: 'Choose Morning time' });
+    const evening = () => getByRole('checkbox', { name: 'Choose Evening time' });
+    await fireEvent.press(morning());
+    await fireEvent.press(evening());
+    expect(morning().props.accessibilityState.checked).toBe(true);
+    expect(evening().props.accessibilityState.checked).toBe(true);
+    await fireEvent.press(getByRole('button', { name: 'Save habit' }));
+    await findByLabelText('Complete Brush teeth');
+
+    await fireEvent.press(getByRole('button', { name: 'Morning' }));
+    await fireEvent.press(getByLabelText('Complete Brush teeth'));
+    await fireEvent.press(getByRole('button', { name: 'Evening' }));
+    expect(getByRole('checkbox').props.accessibilityState.checked).toBe(true);
+    await fireEvent.press(getByRole('button', { name: 'Afternoon' }));
+    expect(queryByTestId('habit-title-1')).toBeNull();
+    expect(repository.create).toHaveBeenCalledTimes(1);
+  });
+
   it('starts a new habit on the selected calendar date, not on earlier dates', async () => {
     const { getByLabelText, getByRole, getByTestId, queryByTestId, repository } = await mountScreen([
       readHabit,
@@ -209,11 +283,12 @@ describe('HabitListScreen', () => {
     await fireEvent.press(getByLabelText('Previous day'));
     await fireEvent.press(getByLabelText('Create a habit'));
     await fireEvent.changeText(getByLabelText('Habit name'), 'Journal');
+    await fireEvent.press(getByRole('button', { name: 'Increase daily target' }));
     await fireEvent.press(getByRole('button', { name: 'Save habit' }));
 
     await waitFor(() =>
       expect(repository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Journal' }),
+        expect.objectContaining({ title: 'Journal', dailyTarget: 2 }),
         expect.any(Number),
         '2025-12-09' as DateOnly,
       ),
@@ -448,7 +523,7 @@ describe('HabitListScreen', () => {
     expect(getByText('Edit habit')).toBeTruthy();
   });
 
-  it('saves a frequency change from the selected calendar date onward', async () => {
+  it('saves frequency from the selected date and a new target from today', async () => {
     const { getByLabelText, getByRole, repository } = await mountScreen([readHabit]);
 
     await waitFor(() => expect(getByLabelText('More options for Read')).toBeTruthy());
@@ -456,13 +531,29 @@ describe('HabitListScreen', () => {
     await fireEvent.press(getByLabelText('More options for Read'));
     await fireEvent.press(getByLabelText('Edit Read'));
     await fireEvent.press(getByLabelText('Choose Tuesday'));
+    const decrease = () => getByRole('button', { name: 'Decrease daily target' });
+    const increase = () => getByRole('button', { name: 'Increase daily target' });
+    expect(decrease().props.accessibilityState.disabled).toBe(true);
+    await fireEvent.changeText(getByLabelText('Daily target'), '49');
+    await fireEvent.press(increase());
+    expect(getByLabelText('Daily target').props.value).toBe('50');
+    expect(increase().props.accessibilityState.disabled).toBe(true);
+    await fireEvent.changeText(getByLabelText('Daily target'), '51');
+    await fireEvent.press(getByRole('button', { name: 'Save changes' }));
+    expect(getByRole('alert').props.children).toBe('Enter a whole number from 1 to 50.');
+    expect(repository.update).not.toHaveBeenCalled();
+    await fireEvent.changeText(getByLabelText('Daily target'), '8');
+    await fireEvent.press(decrease());
+    expect(getByLabelText('Daily target').props.value).toBe('7');
+    await fireEvent.press(increase());
     await fireEvent.press(getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() =>
       expect(repository.update).toHaveBeenCalledWith(
         1,
-        expect.objectContaining({ scheduledDays: [0, 1, 3, 4, 5, 6] }),
+        expect.objectContaining({ scheduledDays: [0, 1, 3, 4, 5, 6], dailyTarget: 8 }),
         '2025-12-09' as DateOnly,
+        today,
       ),
     );
   });

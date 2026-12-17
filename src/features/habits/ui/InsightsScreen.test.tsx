@@ -26,7 +26,7 @@ const habit: Habit = {
   description: '',
   emoji: '📖',
   colorHex: '#6C63FF',
-  timeOfDay: 'evening',
+  timesOfDay: ['evening'],
   reminderTime: null,
   schedulePeriods: [{ effectiveFrom: '2026-12-01' as DateOnly, scheduledDays: [0, 1, 2, 3, 4, 5, 6] }],
   startsOn: '2026-12-01' as DateOnly,
@@ -59,6 +59,9 @@ describe('InsightsScreen', () => {
     await waitFor(() => expect(getByTestId('current-streak-1')).toBeTruthy());
     expect(within(getByTestId('current-streak-1')).getByText('0 days')).toBeTruthy();
     expect(getByTestId('best-all-habits-streak-value').props.children).toBe('0 days');
+    const allHabitsRecord = within(getByTestId('best-all-habits-streak'));
+    expect(allHabitsRecord.getByText('All scheduled habits completed')).toBeTruthy();
+    expect(allHabitsRecord.queryByText(/^Current:/)).toBeNull();
     expect(getByTestId('best-single-habit-streak-name').props.children).toBe('Read');
     leaveFocus?.();
   });
@@ -147,7 +150,6 @@ describe('InsightsScreen', () => {
     const leaveInitialFocus = mockFocusEffect?.();
     await waitFor(() => {
       expect(getByTestId('best-all-habits-streak-value').props.children).toBe('3 days');
-      expect(getByTestId('current-all-habits-streak').props.children).toBe('Current: 3 days');
     });
     leaveInitialFocus?.();
 
@@ -155,7 +157,6 @@ describe('InsightsScreen', () => {
     const leaveNextFocus = mockFocusEffect?.();
     await waitFor(() => {
       expect(getByTestId('best-all-habits-streak-value').props.children).toBe('4 days');
-      expect(getByTestId('current-all-habits-streak').props.children).toBe('Current: 4 days');
     });
     leaveNextFocus?.();
   });

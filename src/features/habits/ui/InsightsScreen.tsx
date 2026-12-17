@@ -20,6 +20,35 @@ interface HabitProgress {
 
 const StyledSafeAreaView = withUniwind(SafeAreaView);
 
+function StreakRecord({
+  testID,
+  label,
+  value,
+  habitName,
+}: Readonly<{ testID: string; label: string; value: string; habitName?: string }>) {
+  return (
+    <View
+      testID={testID}
+      className="flex-row items-center gap-4 rounded-2xl border border-daily-border bg-daily-accent-soft px-4 py-3"
+    >
+      <View className="min-w-0 flex-1">
+        <Text className="text-sm font-semibold text-daily-ink">{label}</Text>
+        {!!habitName && (
+          <Text testID={`${testID}-name`} className="mt-0.5 text-sm text-daily-muted">
+            {habitName}
+          </Text>
+        )}
+      </View>
+      <Text
+        testID={`${testID}-value`}
+        className="max-w-[45%] shrink-0 text-right text-xl font-extrabold text-daily-accent-dark"
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
 export default function InsightsScreen() {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
@@ -81,7 +110,7 @@ export default function InsightsScreen() {
   for (const { habit, dates } of progress) {
     completionDatesByHabit.set(habit.id, dates);
   }
-  const allHabitsStreaks = calculateAllHabitsStreaks(
+  const { best: bestAllHabitsStreak } = calculateAllHabitsStreaks(
     progress.map(({ habit }) => habit),
     completionDatesByHabit,
     today,
@@ -154,51 +183,21 @@ export default function InsightsScreen() {
           </View>
         ) : (
           <>
-            <View className="mb-[14px] flex-row gap-3">
-              <View
+            <View className="mb-[14px] gap-2">
+              <Text accessibilityRole="header" className="mb-1 text-[17px] font-extrabold text-daily-ink">
+                {t('insights.streakRecords')}
+              </Text>
+              <StreakRecord
                 testID="best-all-habits-streak"
-                className="min-h-28 flex-1 justify-center rounded-[22px] bg-daily-stat-card p-[18px]"
-              >
-                <Text
-                  testID="best-all-habits-streak-value"
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  className="text-[25px] font-extrabold text-white"
-                >
-                  {formatDays(allHabitsStreaks.best)}
-                </Text>
-                <Text className="mt-[5px] text-xs font-bold tracking-[1.1px] text-daily-stat-label">
-                  {t('insights.bestAllHabitsStreak')}
-                </Text>
-                <Text testID="current-all-habits-streak" className="mt-2 text-sm text-daily-stat-label">
-                  {t('insights.currentAllHabitsStreak', { days: formatDays(allHabitsStreaks.current) })}
-                </Text>
-              </View>
-              <View
+                label={t('insights.allHabitsCompleted')}
+                value={formatDays(bestAllHabitsStreak)}
+              />
+              <StreakRecord
                 testID="best-single-habit-streak"
-                className="min-h-28 flex-1 justify-center rounded-[22px] bg-daily-stat-card p-[18px]"
-              >
-                <Text
-                  testID="best-single-habit-streak-value"
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  className="text-[25px] font-extrabold text-white"
-                >
-                  {formatDays(bestSingleHabit?.streak ?? 0)}
-                </Text>
-                <Text
-                  testID="best-single-habit-streak-name"
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.75}
-                  className="mt-1 text-xs font-semibold text-daily-stat-label"
-                >
-                  {bestSingleHabit?.habit.title ?? ''}
-                </Text>
-                <Text className="mt-[3px] text-xs font-bold tracking-[1.1px] text-daily-stat-label">
-                  {t('insights.bestSingleHabitStreak')}
-                </Text>
-              </View>
+                label={t('insights.singleHabit')}
+                value={formatDays(bestSingleHabit?.streak ?? 0)}
+                habitName={bestSingleHabit?.habit.title}
+              />
             </View>
             <View className="mb-[14px] rounded-[22px] border border-daily-border bg-daily-surface p-[19px]">
               <Text className="text-[17px] font-extrabold text-daily-ink">{t('insights.thisWeek')}</Text>

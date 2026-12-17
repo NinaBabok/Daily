@@ -2,11 +2,15 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { parseDateOnly } from '../domain/date';
 
-const CURRENT_SCHEMA_VERSION = 10;
+const CURRENT_SCHEMA_VERSION = 12;
+const SINGLE_TIME_SCHEMA_VERSION = 11;
+const PRE_TARGET_SCHEMA_VERSION = 10;
 const SCHEDULE_HISTORY_SCHEMA_VERSION = 6;
 const REMINDER_SCHEMA_VERSION = 7;
 const SOFT_DELETE_SCHEMA_VERSION = 8;
 const THEME_SCHEMA_VERSION = 9;
+// Preserve existing targets and quantities above the current editor limit.
+export const STORED_DAILY_TARGET_LIMIT = 999;
 
 const currentSchema = `
   CREATE TABLE habits (
@@ -15,7 +19,7 @@ const currentSchema = `
     description TEXT NOT NULL DEFAULT '' CHECK (length(description) <= 280),
     emoji TEXT NOT NULL,
     color_hex TEXT NOT NULL CHECK (color_hex GLOB '#[0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]'),
-    time_of_day TEXT NOT NULL CHECK (time_of_day IN ('anytime', 'morning', 'afternoon', 'evening')),
+    time_of_day_mask INTEGER NOT NULL CHECK (typeof(time_of_day_mask) = 'integer' AND time_of_day_mask BETWEEN 0 AND 7),
     reminder_hour INTEGER CHECK (reminder_hour IS NULL OR reminder_hour BETWEEN 0 AND 23),
     reminder_minute INTEGER CHECK (reminder_minute IS NULL OR reminder_minute BETWEEN 0 AND 59),
     starts_on TEXT NOT NULL CHECK (starts_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
@@ -100,6 +104,8 @@ export async function migrateDatabase(database: SQLiteDatabase): Promise<void> {
   }
   if (
     version !== 0 &&
+    version !== SINGLE_TIME_SCHEMA_VERSION &&
+    version !== PRE_TARGET_SCHEMA_VERSION &&
     version !== SCHEDULE_HISTORY_SCHEMA_VERSION &&
     version !== REMINDER_SCHEMA_VERSION &&
     version !== SOFT_DELETE_SCHEMA_VERSION &&
@@ -173,7 +179,7 @@ export async function migrateDatabase(database: SQLiteDatabase): Promise<void> {
       `);
     }
 
-    if (version !== 0) {
+    if (version !== 0 && version < PRE_TARGET_SCHEMA_VERSION) {
       await transaction.runAsync(`
         DELETE FROM habit_completions
         WHERE habit_id IN (SELECT id FROM habits WHERE inactive_from IS NOT NULL)
@@ -186,6 +192,32 @@ export async function migrateDatabase(database: SQLiteDatabase): Promise<void> {
       await transaction.execAsync(`
         ALTER TABLE app_settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'system'
           CHECK (theme IN ('system', 'light', 'dark'));
+      `);
+    }
+
+    if (version < SINGLE_TIME_SCHEMA_VERSION) {
+      await transaction.execAsync(`
+        ALTER TABLE habit_completions ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1
+          CHECK (typeof(quantity) = 'integer' AND quantity BETWEEN 1 AND ${STORED_DAILY_TARGET_LIMIT});
+        CREATE TABLE habit_targets (
+          habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+          effective_from TEXT NOT NULL CHECK (
+            effective_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+          ),
+          target INTEGER NOT NULL CHECK (typeof(target) = 'integer' AND target BETWEEN 1 AND ${STORED_DAILY_TARGET_LIMIT}),
+          PRIMARY KEY (habit_id, effective_from)
+        );
+      `);
+    }
+
+    if (version !== 0) {
+      await transaction.execAsync(`
+        ALTER TABLE habits ADD COLUMN time_of_day_mask INTEGER NOT NULL DEFAULT 0
+          CHECK (typeof(time_of_day_mask) = 'integer' AND time_of_day_mask BETWEEN 0 AND 7);
+        UPDATE habits SET time_of_day_mask = CASE time_of_day
+          WHEN 'anytime' THEN 0 WHEN 'morning' THEN 1 WHEN 'afternoon' THEN 2 WHEN 'evening' THEN 4
+        END;
+        ALTER TABLE habits DROP COLUMN time_of_day;
       `);
     }
 

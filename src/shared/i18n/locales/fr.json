@@ -1,6 +1,9 @@
 {
   "navigation": { "today": "Aujourd’hui", "insights": "Bilan", "settings": "Réglages" },
   "today": {
+    "countedProgress": "{{quantity}} sur {{target}} enregistrés",
+    "addProgress": "Ajouter une unité à {{title}}",
+    "removeProgress": "Retirer une unité à {{title}}",
     "createHabit": "Créer une habitude",
     "backToToday": "Revenir à aujourd’hui",
     "loading": "Chargement de vos habitudes…",
@@ -35,6 +38,11 @@
     "complete": "Terminer {{title}}"
   },
   "editor": {
+    "dailyTarget": "Objectif quotidien",
+    "decreaseDailyTarget": "Diminuer l’objectif quotidien",
+    "increaseDailyTarget": "Augmenter l’objectif quotidien",
+    "dailyTargetHint": "Choisissez 1 pour une case à cocher, ou un nombre supérieur pour compter plusieurs fois par jour. Les modifications s’appliquent à partir d’aujourd’hui.",
+    "errorDailyTarget": "Saisissez un nombre entier entre 1 et {{max}}.",
     "newTitle": "Nouvelle habitude",
     "editTitle": "Modifier l’habitude",
     "close": "Fermer l’éditeur d’habitude",
@@ -51,7 +59,7 @@
     "emoji": "EMOJI",
     "chooseEmoji": "Choisir l’emoji {{emoji}}",
     "timeOfDay": "MOMENT DE LA JOURNÉE",
-    "timeOfDayOptional": "Facultatif. Laissez tout désélectionné pour afficher cette habitude dans tous les moments de la journée.",
+    "timeOfDayOptional": "Choisissez un ou plusieurs moments. Sans sélection, cette habitude s’affiche à tous les moments de la journée.",
     "chooseTime": "Choisir le moment : {{time}}",
     "anytime": "À tout moment",
     "morning": "Matin",
@@ -104,9 +112,9 @@
     "unavailable": "Progression indisponible",
     "loadError": "Impossible de charger l’historique de vos habitudes. Réessayez dans un instant.",
     "retry": "Réessayer",
-    "bestAllHabitsStreak": "MEILLEURE SÉRIE AVEC TOUTES LES HABITUDES TERMINÉES",
-    "currentAllHabitsStreak": "En cours : {{days}}",
-    "bestSingleHabitStreak": "MEILLEURE SÉRIE POUR UNE HABITUDE",
+    "streakRecords": "Meilleures séries",
+    "allHabitsCompleted": "Toutes les habitudes prévues terminées",
+    "singleHabit": "Une seule habitude",
     "thisWeek": "7 derniers jours",
     "scheduledProgress": "Habitudes terminées les jours prévus",
     "currentStreaks": "Séries en cours",

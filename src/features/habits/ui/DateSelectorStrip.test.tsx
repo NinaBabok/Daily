@@ -56,7 +56,7 @@ describe('DateSelectorStrip', () => {
       `Select ${formatDateOnly(date, { weekday: 'long', month: 'long', day: 'numeric' })}`;
     const onSelectDate = jest.fn<(date: DateOnly) => void>();
     const createResponder = jest.spyOn(PanResponder, 'create');
-    const spring = jest.spyOn(Animated, 'spring').mockImplementation(() => ({
+    const slide = jest.spyOn(Animated, 'timing').mockImplementation(() => ({
       start: (callback) => callback?.({ finished: true }),
       stop: () => undefined,
       reset: () => undefined,
@@ -92,19 +92,36 @@ describe('DateSelectorStrip', () => {
     });
     expect(getByRole('button', { name: labelFor(laterDate) })).toBeTruthy();
     expect(getByRole('button', { name: labelFor(today) }).props.accessibilityState.selected).toBe(true);
+    expect(slide).toHaveBeenLastCalledWith(
+      expect.any(Animated.Value),
+      expect.objectContaining({ toValue: -40 }),
+    );
 
     const updatedResponder = createResponder.mock.calls.at(-1)?.[0];
     await act(() => updatedResponder?.onPanResponderRelease?.(event, { ...gesture, dx: 12, vx: 0.6 }));
     expect(queryByRole('button', { name: labelFor(laterDate) })).toBeNull();
 
-    expect(responder?.onMoveShouldSetPanResponder?.(event, { ...gesture, dx: 10, dy: 80 })).toBe(false);
-    await act(() => responder?.onPanResponderRelease?.(event, { ...gesture, dx: 10, vx: 0.1 }));
+    const centeredResponder = createResponder.mock.calls.at(-1)?.[0];
+    expect(centeredResponder?.onMoveShouldSetPanResponder?.(event, { ...gesture, dx: 10, dy: 80 })).toBe(
+      false,
+    );
+    await act(() => centeredResponder?.onPanResponderRelease?.(event, { ...gesture, dx: 10, vx: 0.1 }));
     expect(queryByRole('button', { name: labelFor(laterDate) })).toBeNull();
+
+    const longDrag = { ...gesture, dx: -220 };
+    await act(() => {
+      centeredResponder?.onPanResponderMove?.(event, longDrag);
+      centeredResponder?.onPanResponderRelease?.(event, longDrag);
+    });
+    expect(slide).toHaveBeenLastCalledWith(
+      expect.any(Animated.Value),
+      expect.objectContaining({ toValue: -120 }),
+    );
+    expect(getByRole('button', { name: labelFor('2025-12-16' as DateOnly) })).toBeTruthy();
+    expect(getByRole('button', { name: labelFor(today) }).props.accessibilityState.selected).toBe(true);
     expect(onSelectDate).not.toHaveBeenCalled();
     await fireEvent.press(getByRole('button', { name: labelFor(tomorrow) }));
     expect(onSelectDate).toHaveBeenCalledWith(tomorrow);
-    spring.mockRestore();
-    createResponder.mockRestore();
   });
 
   it('shows pending and complete markers with accessible status hints', async () => {

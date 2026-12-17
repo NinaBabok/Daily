@@ -1,6 +1,9 @@
 {
   "navigation": { "today": "Danas", "insights": "Statistika", "settings": "Postavke" },
   "today": {
+    "countedProgress": "Zabilježeno {{quantity}} od {{target}}",
+    "addProgress": "Dodaj jedno za {{title}}",
+    "removeProgress": "Ukloni jedno za {{title}}",
     "createHabit": "Stvori naviku",
     "backToToday": "Natrag na danas",
     "loading": "Učitavanje tvojih navika…",
@@ -35,6 +38,11 @@
     "complete": "Dovrši naviku {{title}}"
   },
   "editor": {
+    "dailyTarget": "Dnevni cilj",
+    "decreaseDailyTarget": "Smanji dnevni cilj",
+    "increaseDailyTarget": "Povećaj dnevni cilj",
+    "dailyTargetHint": "Upiši 1 za kvačicu ili veći broj za više unosa dnevno. Izmjene vrijede od danas.",
+    "errorDailyTarget": "Upiši cijeli broj od 1 do {{max}}.",
     "newTitle": "Nova navika",
     "editTitle": "Uredi naviku",
     "close": "Zatvori uređivanje navike",
@@ -51,7 +59,7 @@
     "emoji": "EMOJI",
     "chooseEmoji": "Odaberi emoji {{emoji}}",
     "timeOfDay": "DOBA DANA",
-    "timeOfDayOptional": "Neobavezno. Ne odaberi nijednu opciju kako bi se ova navika prikazivala u svim dijelovima dana.",
+    "timeOfDayOptional": "Odaberi jedan ili više dijelova dana. Ako ne odabereš nijedan, navika se prikazuje u svim dijelovima dana.",
     "chooseTime": "Odaberi dio dana: {{time}}",
     "anytime": "Bilo kada",
     "morning": "Jutro",
@@ -105,9 +113,9 @@
     "unavailable": "Napredak nije dostupan",
     "loadError": "Nije moguće učitati povijest navika. Pokušaj ponovno za koji trenutak.",
     "retry": "Pokušaj ponovno",
-    "bestAllHabitsStreak": "NAJBOLJI NIZ SA SVIM DOVRŠENIM NAVIKAMA",
-    "currentAllHabitsStreak": "Trenutno: {{days}}",
-    "bestSingleHabitStreak": "NAJBOLJI NIZ ZA JEDNU NAVIKU",
+    "streakRecords": "Najbolji nizovi",
+    "allHabitsCompleted": "Sve planirane navike dovršene",
+    "singleHabit": "Pojedinačna navika",
     "thisWeek": "Posljednjih 7 dana",
     "scheduledProgress": "Dovršene navike prema rasporedu",
     "currentStreaks": "Trenutačni nizovi",

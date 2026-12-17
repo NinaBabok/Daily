@@ -29,18 +29,18 @@ const draft: HabitDraft = {
   description: '  A little  ',
   emoji: '📖',
   colorHex: '#10b981',
-  timeOfDay: 'anytime',
+  timesOfDay: [],
   scheduledDays: [0, 1, 2, 3, 4, 5, 6],
   reminderTime: null,
 };
 
-const habit = (id: number, timeOfDay: Habit['timeOfDay']): Habit => ({
+const habit = (id: number, timesOfDay: Habit['timesOfDay']): Habit => ({
   id,
   title: `Habit ${id}`,
   description: '',
   emoji: '✨',
   colorHex: '#10B981',
-  timeOfDay,
+  timesOfDay,
   reminderTime: null,
   schedulePeriods: [{ effectiveFrom: date('2025-12-01'), scheduledDays: [0, 1, 2, 3, 4, 5, 6] }],
   startsOn: date('2025-12-01'),
@@ -158,7 +158,7 @@ describe('habit validation and schedule rules', () => {
   });
 
   it('shows anytime habits in every time-of-day filter', () => {
-    const habits = [habit(1, 'morning'), habit(2, 'evening'), habit(3, 'anytime')];
+    const habits = [habit(1, ['morning']), habit(2, ['evening']), habit(3, [])];
     expect(filterHabits(habits, 'all').map(({ id }) => id)).toEqual([1, 2, 3]);
     expect(filterHabits(habits, 'morning').map(({ id }) => id)).toEqual([1, 3]);
     expect(filterHabits(habits, 'afternoon').map(({ id }) => id)).toEqual([3]);
@@ -169,7 +169,7 @@ describe('habit validation and schedule rules', () => {
 describe('completion and streak rules', () => {
   it('skips days with no scheduled habits without extending or breaking the all-habits streak', () => {
     const weekdayHabit: Habit = {
-      ...habit(1, 'anytime'),
+      ...habit(1, []),
       schedulePeriods: [schedule([1, 2, 3, 4, 5])[0]!],
     };
     const completedDates = [
@@ -195,8 +195,8 @@ describe('completion and streak rules', () => {
   });
 
   it('breaks the current streak on a missed past day, but not while today is still open', () => {
-    const firstHabit = habit(1, 'anytime');
-    const secondHabit = habit(2, 'anytime');
+    const firstHabit = habit(1, []);
+    const secondHabit = habit(2, []);
 
     expect(
       calculateAllHabitsStreaks(

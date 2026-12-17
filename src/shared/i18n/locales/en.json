@@ -1,6 +1,9 @@
 {
   "navigation": { "today": "Today", "insights": "Insights", "settings": "Settings" },
   "today": {
+    "countedProgress": "{{quantity}} of {{target}} logged",
+    "addProgress": "Add one to {{title}}",
+    "removeProgress": "Remove one from {{title}}",
     "createHabit": "Create a habit",
     "backToToday": "Back to today",
     "loading": "Loading your habits…",
@@ -35,6 +38,11 @@
     "complete": "Complete {{title}}"
   },
   "editor": {
+    "dailyTarget": "Daily target",
+    "decreaseDailyTarget": "Decrease daily target",
+    "increaseDailyTarget": "Increase daily target",
+    "dailyTargetHint": "Use 1 for a checkbox, or a higher number to log multiple times per day. Edits apply from today.",
+    "errorDailyTarget": "Enter a whole number from 1 to {{max}}.",
     "newTitle": "New habit",
     "editTitle": "Edit habit",
     "close": "Close habit editor",
@@ -51,7 +59,7 @@
     "emoji": "EMOJI",
     "chooseEmoji": "Choose {{emoji}} emoji",
     "timeOfDay": "TIME OF DAY",
-    "timeOfDayOptional": "Optional. Leave all unselected to show this habit in every time-of-day group.",
+    "timeOfDayOptional": "Choose all that apply, or leave all unselected to show this habit in every time-of-day group.",
     "chooseTime": "Choose {{time}} time",
     "anytime": "Anytime",
     "morning": "Morning",
@@ -105,9 +113,9 @@
     "unavailable": "Progress unavailable",
     "loadError": "We couldn’t load your habit history. Try again in a moment.",
     "retry": "Try again",
-    "bestAllHabitsStreak": "BEST STREAK WITH ALL HABITS COMPLETED",
-    "currentAllHabitsStreak": "Current: {{days}}",
-    "bestSingleHabitStreak": "BEST STREAK FOR ONE HABIT",
+    "streakRecords": "Best streaks",
+    "allHabitsCompleted": "All scheduled habits completed",
+    "singleHabit": "Single habit",
     "thisWeek": "Last 7 days",
     "scheduledProgress": "Completed habits on each scheduled day",
     "currentStreaks": "Current streaks",
